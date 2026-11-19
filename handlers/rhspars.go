@@ -254,6 +254,11 @@ func CreateRHSParsAssessment(c *fiber.Ctx) error {
 	if req.FacilityID == 0 {
 		return fiber.NewError(400, "facilityId is required")
 	}
+	supplier := strings.TrimSpace(req.RHSupplier)
+	if supplier != "NMS" && supplier != "JMS" {
+		return fiber.NewError(400, "RH supplier / warehouse must be NMS or JMS")
+	}
+	req.RHSupplier = supplier
 
 	userID, _ := c.Locals("userID").(int)
 

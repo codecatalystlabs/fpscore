@@ -482,6 +482,9 @@ document.getElementById('submitVisitBtn').addEventListener('click', async functi
     if (draft.primaryContactEmail && !isEmail(draft.primaryContactEmail)) {
         missing.push('Email must include letters and a valid address');
     }
+    if (draft.rhSupplier && draft.rhSupplier !== 'NMS' && draft.rhSupplier !== 'JMS') {
+        missing.push('RH supplier / warehouse must be NMS or JMS');
+    }
     if (missing.length) {
         alert('Complete the visit details before submitting:\n• ' + missing.join('\n• '));
         return;
