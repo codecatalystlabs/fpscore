@@ -41,14 +41,17 @@
 --     subcounty / district / region / name) so it can be reviewed.
 --
 --   Everything runs in ONE transaction: any error rolls everything back.
+--   The script deliberately does NOT commit. It leaves the transaction open and you
+--   finish it with a second -c argument (works with any psql version, 9.6+).
+--   If you forget it, or anything fails, the session ends and nothing is saved.
 --
 -- USAGE (take a backup first!)
 --   pg_dump -U postgres -Fc fpscore > /tmp/fpscore-backup.dump
 --
 --   Dry run (prints the report, then ROLLS BACK):
---     psql -U postgres -d fpscore -v ON_ERROR_STOP=1 -v dry_run=1 -f sync-master-facilities.sql
---   Real run:
---     psql -U postgres -d fpscore -v ON_ERROR_STOP=1 -f sync-master-facilities.sql
+--     psql -U postgres -d fpscore -v ON_ERROR_STOP=1 -f sync-master-facilities.sql -c "ROLLBACK"
+--   Real run (saves the changes):
+--     psql -U postgres -d fpscore -v ON_ERROR_STOP=1 -f sync-master-facilities.sql -c "COMMIT"
 -- =============================================================================
 
 BEGIN;
@@ -561,11 +564,6 @@ BEGIN
         (SELECT count(*) FROM public.facilities WHERE uid IS NULL);
 END $$;
 
-\if :{?dry_run}
-    \echo '*** DRY RUN: rolling back, nothing was changed ***'
-    ROLLBACK;
-\else
-    COMMIT;
-    \echo 'Done. Review the changes with: SELECT action, count(*) FROM facility_sync_log GROUP BY 1;'
-    \echo 'Then run schema-rhspars.sql, migration-rhspars-tool-update-2026-11-26.sql and seed-rhspars-questions.sql'
-\endif
+\echo
+\echo '=== Script finished without errors. The transaction is still OPEN. ==='
+\echo '    -c "COMMIT"   saves everything;   -c "ROLLBACK" (or no -c) discards it.'
