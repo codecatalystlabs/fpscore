@@ -1,6 +1,43 @@
 -- RH SPARS schema: Integrated Reproductive Health Support Supervision Tool
 -- Parallel to FP proficiency assessments, with binary Yes=1/No=0/NA scoring.
 
+-- rhspars_assessments / rhspars_questions reference facilities(id) and users(id), which needs a
+-- PRIMARY KEY or UNIQUE constraint on id. Databases built from a data-only dump or import can be
+-- missing it ("there is no unique constraint matching given keys for referenced table"), so add it
+-- when absent. If this step itself fails, the table has duplicate or NULL ids; find them with
+--   SELECT id, COUNT(*) FROM facilities GROUP BY id HAVING COUNT(*) > 1;
+-- The table is resolved through search_path, exactly as REFERENCES facilities(id) resolves it.
+DO $$
+DECLARE
+    tbl TEXT;
+    rel REGCLASS;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['facilities', 'users'] LOOP
+        rel := to_regclass(tbl);
+        IF rel IS NULL THEN
+            RAISE NOTICE 'Table % not found on search_path (%); run schema.sql first', tbl, current_setting('search_path');
+            CONTINUE;
+        END IF;
+        -- A foreign key needs a valid, non-deferrable, non-partial unique index on exactly (id).
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_index i
+            JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+            WHERE i.indrelid = rel
+              AND i.indisunique AND i.indisvalid AND i.indimmediate
+              AND i.indnatts = 1 AND i.indpred IS NULL AND i.indexprs IS NULL
+              AND a.attname = 'id'
+        ) THEN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = rel AND contype = 'p') THEN
+                EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I UNIQUE (id)', rel, tbl || '_id_fk_key');
+            ELSE
+                EXECUTE format('ALTER TABLE %s ADD PRIMARY KEY (id)', rel);
+            END IF;
+            RAISE NOTICE 'Added missing unique constraint on %.id', rel;
+        END IF;
+    END LOOP;
+END $$;
+
 CREATE TABLE IF NOT EXISTS rhspars_domains (
     id SERIAL PRIMARY KEY,
     code VARCHAR(50) NOT NULL UNIQUE,
