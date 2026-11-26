@@ -20,6 +20,8 @@ mat_areas.append(
             q("Integrated Maternity Register is available", 1, 1),
             q("Ten random entries in the Integrated Maternity Register are completely filled", 1, 2),
             q("Monthly summary totals are present in the Integrated Maternity Register", 1, 3),
+            q("Maternity eRegister is available and functional", 1, 4),
+            q("EMR functional module for maternity (e.g., eAFYA, Clinic Master, Ug-EMR) is available and in use", 1, 5),
         ],
     )
 )
@@ -86,8 +88,14 @@ equip = [
     "Examination light",
     "Emergency transport",
     "PPH kit",
-    "PET kit",
+    "Pre-eclampsia kit (PET kit)",
     "Fridge or cold box/vaccine carrier with cold ice packs for storage of oxytocin",
+    "Continuous Positive Airway Pressure (C-PAP)",
+    "BP machine",
+    "Thermometer",
+    "Cannulas",
+    "Giving sets",
+    "Minor gynaecological and obstetric surgical instruments (Cusco speculum, sponge holding forceps, episiotomy scissors)",
 ]
 mat_areas.append(
     (
@@ -106,6 +114,14 @@ meds = [
     "Oxytocin",
     "Tranexamic acid",
     "Heat-stable carbetocin",
+    "Dexamethasone",
+    "Normal saline",
+    "Ringer's lactate",
+    "IV fluids",
+    "Tetracycline eye ointment (TEO)",
+    "Nevirapine syrup",
+    "Ampicillin",
+    "Hydroxyzine",
 ]
 mat_areas.append(
     (
@@ -165,6 +181,8 @@ fp_areas.append(
             q("Integrated FP Register is available", 1, 1),
             q("Ten random entries in the Integrated FP Register are completely filled", 1, 2),
             q("Monthly summary totals are present in the Integrated FP Register", 1, 3),
+            q("Family planning eRegister is available and functional", 1, 4),
+            q("EMR functional module for family planning (e.g., eAFYA, Clinic Master, Ug-EMR) is available and in use", 1, 5),
         ],
     )
 )
@@ -200,6 +218,8 @@ fp_aids = [
     "Demonstration models",
     "Referral forms",
     "Consent forms",
+    "Cervical cancer charts and protocols",
+    "Breast cancer charts and protocols",
 ]
 fp_areas.append(
     (
@@ -247,8 +267,15 @@ fp_areas.append(
 )
 fp_areas.append(
     (
-        "Human resources - Staff training (Family planning)",
+        "Emergency medicines - Family planning",
         6,
+        [q(f"{m} available", 1, i + 1) for i, m in enumerate(["Ibuprofen"])],
+    )
+)
+fp_areas.append(
+    (
+        "Human resources - Staff training (Family planning)",
+        7,
         [
             q(
                 "Any staff received training in family planning within the past year "
@@ -263,7 +290,7 @@ fp_areas.append(
 fp_areas.append(
     (
         "Functionality of committees - Department meeting (FP)",
-        7,
+        8,
         [
             q("Active department committee with regular meetings (last 2 meetings)", 1, 1),
             q("Data issues discussed in these meetings", 1, 2),
@@ -274,7 +301,7 @@ fp_areas.append(
 fp_areas.append(
     (
         "Support supervision - Family planning",
-        8,
+        9,
         [
             q(
                 "Family planning supervised by facility in-charge or senior management at least once "
@@ -297,6 +324,8 @@ anc_areas.append(
             q("Integrated ANC Register is available", 1, 1),
             q("Ten random entries in the Integrated ANC Register are completely filled", 1, 2),
             q("Monthly summary totals are present in the Integrated ANC Register", 1, 3),
+            q("ANC eRegister is available and functional", 1, 4),
+            q("EMR functional module for ANC (e.g., eAFYA, Clinic Master, Ug-EMR) is available and in use", 1, 5),
         ],
     )
 )
@@ -605,15 +634,34 @@ tools = [
     "Dispensing log",
     "Electronic Medical Records EMR (e.g., eAFYA, Clinic Master, Ug-EMR)",
 ]
+# Paper-register availability for FP / ANC / Maternity is asked in each thematic register area
+# (Health Information System - ... Register), and EMR availability is covered by the EMR functional-module
+# questions there, so these four "available" questions are not repeated here.
+already_assessed = {
+    "Family Planning Register",
+    "Integrated ANC Register",
+    "Integrated Maternity Register",
+    "Electronic Medical Records EMR (e.g., eAFYA, Clinic Master, Ug-EMR)",
+}
+# Registers assessed separately as paper register, eRegister and EMR functional module.
+with_e_modules = {"Postnatal Register", "Immunisation child register"}
 hi_qs = []
 order = 1
 for t in tools:
-    hi_qs.append(q(f"{t}: available", 1, order))
-    order += 1
+    if t not in already_assessed:
+        hi_qs.append(q(f"{t}: available", 1, order))
+        order += 1
     hi_qs.append(q(f"{t}: ten random entries completely filled (where applicable)", 1, order))
     order += 1
     hi_qs.append(q(f"{t}: monthly summary totals present (where applicable)", 1, order))
     order += 1
+    if t in with_e_modules:
+        hi_qs.append(q(f"{t}: eRegister available and functional", 1, order))
+        order += 1
+        hi_qs.append(
+            q(f"{t}: EMR functional module (e.g., eAFYA, Clinic Master, Ug-EMR) available and in use", 1, order)
+        )
+        order += 1
 hi_areas.append(("Availability and utilisation of HMIS tools", 1, hi_qs))
 hi_areas.append(
     (

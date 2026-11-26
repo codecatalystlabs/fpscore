@@ -1,533 +1,465 @@
-// Assessment form JavaScript
+// Proficiency assessment scoring form (assessment.html)
+// Scoring mirrors handlers/scoring.go: Yes earns the weight, No earns 0, NA and
+// unanswered items are excluded. Weights: 10 critical, 5 important, 2 normal.
+// Critical and important items (weight > 2) are mandatory.
 
 const API_BASE = '/api';
-function getAuthHeaders(contentType = 'application/json') {
-    const headers = {};
-    const token = localStorage.getItem('token');
-    if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-    if (contentType) {
-        headers['Content-Type'] = contentType;
-    }
-    return headers;
-}
+
 let assessmentData = {
     typeId: null,
     facilityId: null,
     facilityName: null,
     healthWorkerId: null,
+    healthWorker: null,
+    typeName: '',
     thematicAreas: [],
     responses: {}
 };
 let isSubmittingAssessment = false;
 
-// Initialize on page load
-document.addEventListener('DOMContentLoaded', function() {
+function logEvent(category, action, data) {
+    if (!window.EventLogger) return;
+    window.EventLogger.log(category, action, Object.assign({}, data || {}, { timestamp: new Date().toISOString() }));
+}
+
+function getQuestionWeight(question) {
+    const weight = Number(question.scoreWeight ?? question.score_weight ?? 0);
+    return Number.isNaN(weight) ? 0 : weight;
+}
+
+function weightTag(weight, question) {
+    if (question.isCritical || weight >= 10) return '<span class="cl-tag crit"><i class="ti ti-alert-square-rounded"></i>Critical · ' + weight + ' pts</span>';
+    if (question.isImportant || weight >= 5) return '<span class="cl-tag imp">Important · ' + weight + ' pts</span>';
+    return '<span class="cl-tag">' + weight + ' pts</span>';
+}
+
+function isMandatory(question) {
+    return getQuestionWeight(question) > 2;
+}
+
+document.addEventListener('DOMContentLoaded', function () {
     const urlParams = new URLSearchParams(window.location.search);
     assessmentData.typeId = urlParams.get('typeId');
     assessmentData.healthWorkerId = urlParams.get('healthWorkerId');
     assessmentData.facilityId = urlParams.get('facilityId');
-    assessmentData.facilityName = decodeURIComponent(urlParams.get('facilityName') || '');
-    
-    if (window.EventLogger) {
-        window.EventLogger.log('assessment', 'page_load', {
-            typeId: assessmentData.typeId,
-            healthWorkerId: assessmentData.healthWorkerId,
-            facilityId: assessmentData.facilityId,
-            timestamp: new Date().toISOString()
-        });
-    }
-    
-    document.getElementById('facilityName').textContent = assessmentData.facilityName;
-    document.getElementById('assessmentTypeName').textContent = urlParams.get('typeCode') || '';
-    document.getElementById('assessmentTypeDisplay').textContent = urlParams.get('typeCode') || '';
-    
-    if (assessmentData.typeId && assessmentData.healthWorkerId) {
-        loadHealthWorkerInfo().then(() => {
-            loadThematicAreas();
-        });
-    } else {
-        alert('Missing required parameters. Please go back and select a health worker and assessment type.');
-        window.location.href = 'home.html';
-    }
-    
-    document.getElementById('submitAssessment').addEventListener('click', submitAssessment);
-});         
+    assessmentData.facilityName = urlParams.get('facilityName') || '';
+    assessmentData.typeName = urlParams.get('typeName') || urlParams.get('typeCode') || '';
 
-// Load health worker info and set it in the form
-async function loadHealthWorkerInfo() {
+    logEvent('assessment', 'page_load', {
+        typeId: assessmentData.typeId,
+        healthWorkerId: assessmentData.healthWorkerId,
+        facilityId: assessmentData.facilityId
+    });
+
+    if (assessmentData.typeName) {
+        document.getElementById('assessmentTypeName').textContent = assessmentData.typeName;
+        document.getElementById('assessmentTypeDisplay').textContent = assessmentData.typeName;
+        document.title = assessmentData.typeName + ' · Proficiency Score Tool';
+    }
+    document.getElementById('facilityName').textContent = assessmentData.facilityName || '—';
+
+    const assessor = document.getElementById('assessorName');
+    const me = CL.currentUser();
+    if (assessor && !assessor.value && me.name) assessor.value = me.name;
+
+    document.getElementById('submitAssessment').addEventListener('click', submitAssessment);
+    document.getElementById('nextUnanswered').addEventListener('click', () => jumpToUnanswered(false));
+
+    if (!assessmentData.typeId || !assessmentData.healthWorkerId) {
+        document.getElementById('formView').innerHTML =
+            '<section class="cl-card">' + CL.empty('No assessment selected', 'Go back and choose a health worker and an assessment type.', 'ti-clipboard-x') +
+            '<div class="text-center"><a class="cl-btn cl-btn-primary" href="home.html"><i class="ti ti-arrow-left"></i>Back to assessments</a></div></section>';
+        return;
+    }
+
+    resolveTypeName();
+    loadHealthWorkerInfo().then(loadThematicAreas);
+
+    // Warn before leaving with unsaved answers
+    window.addEventListener('beforeunload', e => {
+        if (!isSubmittingAssessment && Object.keys(assessmentData.responses).length) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+});
+
+// The landing page passes the type name; older links only carry the code.
+async function resolveTypeName() {
     try {
-        const response = await fetch(`${API_BASE}/health-workers/${assessmentData.healthWorkerId}`, {
-            headers: getAuthHeaders(null)
-        });
-        if (!response.ok) {
-            throw new Error('Failed to load health worker information');
+        const types = await CL.api(`${API_BASE}/assessment-types`);
+        const t = (Array.isArray(types) ? types : []).find(x => String(x.id) === String(assessmentData.typeId));
+        if (t && t.name) {
+            assessmentData.typeName = t.name;
+            document.getElementById('assessmentTypeName').textContent = t.name;
+            document.getElementById('assessmentTypeDisplay').textContent = t.name;
+            document.title = t.name + ' · Proficiency Score Tool';
         }
-        const healthWorker = await response.json();
-        
-        const select = document.getElementById('healthWorkerSelect');
-        if (select) {
-            // Set the health worker in the dropdown (read-only)
-            select.innerHTML = '';
-            const option = document.createElement('option');
-            option.value = healthWorker.id;
-            option.textContent = healthWorker.fullName + (healthWorker.email ? ` (${healthWorker.email})` : '') + (healthWorker.phoneNumber ? ` - ${healthWorker.phoneNumber}` : '');
-            option.selected = true;
-            select.appendChild(option);
-            select.disabled = true; // Make it read-only since it was selected on home page
+    } catch (e) { /* keep URL value */ }
+}
+
+async function loadHealthWorkerInfo() {
+    const nameEl = document.getElementById('healthWorkerName');
+    try {
+        const hw = await CL.api(`${API_BASE}/health-workers/${assessmentData.healthWorkerId}`);
+        assessmentData.healthWorker = hw;
+        nameEl.textContent = hw.fullName || '—';
+        document.getElementById('hwAvatar').textContent = CL.initials(hw.fullName);
+        document.getElementById('healthWorkerContact').textContent = [hw.cadre, hw.phoneNumber, hw.email].filter(Boolean).join(' · ');
+        // The assessment is recorded against the worker's current facility
+        if (hw.facilityName) {
+            assessmentData.facilityName = hw.facilityName;
+            document.getElementById('facilityName').textContent = hw.facilityName;
         }
-        
-        // Update facility name if not already set
-        if (!assessmentData.facilityName && healthWorker.facilityName) {
-            assessmentData.facilityName = healthWorker.facilityName;
-            assessmentData.facilityId = healthWorker.facilityId;
-            document.getElementById('facilityName').textContent = healthWorker.facilityName;
-        }
+        if (hw.facilityId && !assessmentData.facilityId) assessmentData.facilityId = hw.facilityId;
     } catch (error) {
-        console.error('Error loading health worker:', error);
-        alert(`Error loading health worker information: ${error.message || 'Unknown error'}. Please try again.`);
+        console.error('Error loading health worker:', error.message);
+        nameEl.textContent = 'Health worker #' + assessmentData.healthWorkerId;
+        CL.toast('Could not load health worker details: ' + error.message, 'bad');
     }
 }
 
-// Load thematic areas and questions
 let isLoadingThematicAreas = false;
 async function loadThematicAreas() {
-    // Prevent concurrent calls
-    if (isLoadingThematicAreas) {
-        return;
-    }
-    
+    if (isLoadingThematicAreas) return;
     isLoadingThematicAreas = true;
+    const container = document.getElementById('thematicAreasAccordion');
     try {
-        const response = await fetch(`${API_BASE}/assessment-types/${assessmentData.typeId}/thematic-areas`, { headers: getAuthHeaders(null) });
-        if (!response.ok) {
-            let errorMsg = 'Failed to load thematic areas';
-            if (response.status === 403) {
-                errorMsg = 'You do not have permission to view this assessment type';
-            } else {
-                try {
-                    const errorData = await response.json();
-                    errorMsg = errorData.error || errorMsg;
-                } catch (_) {
-                    errorMsg = `${errorMsg} (${response.status})`;
-                }
-            }
-            throw new Error(errorMsg);
-        }
-        const thematicAreas = await response.json();
-        
-        // Ensure we got an array
-        if (!Array.isArray(thematicAreas)) {
-            throw new Error('Invalid response format: expected array of thematic areas');
-        }
-        
-        // Deduplicate thematic areas by logical identity (name + display order),
-        // not just by id, to guard against duplicate rows with different ids.
-        const seenAreaKeys = new Set();
-        const uniqueThematicAreas = thematicAreas.filter(area => {
-            const name = String(area.name || '').trim().toLowerCase();
-            const order = typeof area.displayOrder === 'number' ? area.displayOrder : '';
-            const key = `${name}|${order}`;
-            if (seenAreaKeys.has(key)) {
-                return false;
-            }
-            seenAreaKeys.add(key);
+        const thematicAreas = await CL.api(`${API_BASE}/assessment-types/${assessmentData.typeId}/thematic-areas`);
+        if (!Array.isArray(thematicAreas)) throw new Error('Invalid response format: expected array of thematic areas');
+
+        // Deduplicate by logical identity (name + display order) to guard against duplicate rows
+        const seen = new Set();
+        const areas = thematicAreas.filter(area => {
+            const key = String(area.name || '').trim().toLowerCase() + '|' + (typeof area.displayOrder === 'number' ? area.displayOrder : '');
+            if (seen.has(key)) return false;
+            seen.add(key);
             return true;
         });
-        
-        assessmentData.thematicAreas = uniqueThematicAreas;
-        
-        const accordion = document.getElementById('thematicAreasAccordion');
-        if (!accordion) {
-            throw new Error('Thematic areas accordion element not found');
+
+        const questionLists = await Promise.all(areas.map(a => loadQuestions(a.id)));
+        areas.forEach((a, i) => { a.questions = questionLists[i]; });
+        assessmentData.thematicAreas = areas;
+
+        if (!areas.length) {
+            container.innerHTML = '<section class="cl-card">' + CL.empty('No questions configured', 'This assessment type has no thematic areas yet.', 'ti-clipboard-x') + '</section>';
+            return;
         }
-        accordion.innerHTML = '';
-        
-        for (let i = 0; i < uniqueThematicAreas.length; i++) {
-            const area = uniqueThematicAreas[i];
-            const questions = await loadQuestions(area.id);
-            // Ensure questions is always an array
-            area.questions = Array.isArray(questions) ? questions : [];
-            
-            const accordionItem = createThematicAreaAccordion(area, i);
-            accordion.appendChild(accordionItem);
-        }
-        
+
+        let n = 0;
+        container.innerHTML = areas.map((area, i) => renderArea(area, i, () => ++n)).join('');
+        container.addEventListener('change', onAnswer);
+        document.getElementById('thematicProgress').addEventListener('click', e => {
+            const chip = e.target.closest('[data-area]');
+            if (chip) document.getElementById('area-' + chip.dataset.area).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
         updateProgress();
     } catch (error) {
-        console.error('Error loading thematic areas:', error);
-        // Reset to empty array on error
+        console.error('Error loading thematic areas:', error.message);
         assessmentData.thematicAreas = [];
-        alert(`Error loading assessment data: ${error.message || 'Unknown error'}. Please try again.`);
-        // Don't call updateProgress on error - it will show 0% which is misleading
+        container.innerHTML = '<section class="cl-card"><div class="alert alert-danger mb-0">Could not load the assessment: ' + CL.esc(error.message) + '</div></section>';
     } finally {
         isLoadingThematicAreas = false;
     }
 }
 
-// Load questions for a thematic area
 async function loadQuestions(thematicAreaId) {
     try {
-        const response = await fetch(`${API_BASE}/thematic-areas/${thematicAreaId}/questions`, { headers: getAuthHeaders(null) });
-        if (!response.ok) {
-            if (response.status === 403) {
-                throw new Error('Permission denied for questions');
-            }
-            let errorMsg = 'Failed to load questions';
-            try {
-                const errorData = await response.json();
-                errorMsg = errorData.error || errorMsg;
-            } catch (_) {
-                errorMsg = `${errorMsg} (${response.status})`;
-            }
-            throw new Error(errorMsg);
-        }
-        const questions = await response.json();
-        
-        // Deduplicate questions by text within a thematic area, not just by id.
-        if (Array.isArray(questions)) {
-            const seenQuestionKeys = new Set();
-            return questions.filter(q => {
-                const text = String(q.text || '').trim().toLowerCase();
-                const key = `${thematicAreaId}|${text}`;
-                if (seenQuestionKeys.has(key)) {
-                    return false;
-                }
-                seenQuestionKeys.add(key);
-                return true;
-            });
-        }
-        return questions;
+        const questions = await CL.api(`${API_BASE}/thematic-areas/${thematicAreaId}/questions`);
+        if (!Array.isArray(questions)) return [];
+        // Deduplicate by text within a thematic area
+        const seen = new Set();
+        return questions.filter(q => {
+            const key = String(q.text || '').trim().toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
     } catch (error) {
-        console.error('Error loading questions:', error);
+        console.error('Error loading questions:', error.message);
         return [];
     }
 }
 
-// Create accordion item for thematic area
-function createThematicAreaAccordion(area, index) {
-    if (!area) {
-        return document.createElement('div');
-    }
-    if (!Array.isArray(area.questions)) {
-        area.questions = [];
-    }
-    const item = document.createElement('div');
-    item.className = 'accordion-item';
-    
-    const headingId = `heading${area.id}`;
-    const collapseId = `collapse${area.id}`;
-    
-    item.innerHTML = `
-        <h2 class="accordion-header" id="${headingId}">
-            <button class="accordion-button ${index === 0 ? '' : 'collapsed'}" type="button" 
-                    data-bs-toggle="collapse" data-bs-target="#${collapseId}">
-                ${area.name}
-                <span class="badge bg-secondary ms-2" id="badge-${area.id}">0%</span>
-            </button>
-        </h2>
-        <div id="${collapseId}" class="accordion-collapse collapse ${index === 0 ? 'show' : ''}" 
-             data-bs-parent="#thematicAreasAccordion">
-            <div class="accordion-body">
-                <div id="questions-${area.id}">
-                    ${(area.questions && Array.isArray(area.questions) ? area.questions : []).map(q => createQuestionItem(q, area.id)).join('')}
-                </div>
-            </div>
-        </div>
-    `;
-    
-    // Add event listeners for response buttons
-    item.querySelectorAll('.response-btn').forEach(btn => {
-        btn.addEventListener('click', function() {
-            const questionId = parseInt(this.dataset.questionId);
-            const response = this.dataset.response;
-            assessmentData.responses[questionId] = response;
-            
-            if (window.EventLogger) {
-                window.EventLogger.log('assessment', 'question_response', {
-                    questionId: questionId,
-                    response: response,
-                    thematicAreaId: area.id,
-                    timestamp: new Date().toISOString()
-                });
-            }
-            
-            // Update button states
-            this.parentElement.querySelectorAll('.response-btn').forEach(b => b.classList.remove('active'));
-            this.classList.add('active');
-            
-            updateProgress();
-        });
-    });
-    
-    return item;
-}
-
-// Create question item HTML
-function createQuestionItem(question, thematicAreaId) {
-    const questionId = question.id;
-    const weight = getQuestionWeight(question);
-    const badgeClass = question.isCritical ? 'critical-badge' : 
-                       question.isImportant ? 'important-badge' : 'normal-badge';
-    const badgeText = question.isCritical ? `Critical (${weight})` : 
-                     question.isImportant ? `Important (${weight})` : `Normal (${weight})`;
-    
+function renderArea(area, index, nextNum) {
+    const qs = area.questions || [];
+    const mandatory = qs.filter(isMandatory).length;
     return `
-        <div class="question-item" data-question-id="${questionId}">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div class="flex-grow-1">
-                    <strong>${question.text}</strong>
+        <section class="cl-card flush area-card" id="area-${area.id}">
+            <div class="cl-card-head">
+                <div class="cl-step">
+                    <span class="idx">${index + 1}</span>
+                    <div class="cl-stack" style="gap:2px">
+                        <h2 class="cl-card-title">${CL.esc(area.name)}</h2>
+                        <p class="cl-card-sub">${qs.length} item${qs.length === 1 ? '' : 's'}${mandatory ? ' · ' + mandatory + ' mandatory' : ''}</p>
+                    </div>
                 </div>
-                <span class="badge ${badgeClass} score-badge ms-2">${badgeText}</span>
+                <div class="cl-row-flex">
+                    <span class="cl-card-meta" id="answered-${area.id}">0 / ${qs.length} answered</span>
+                    <span id="badge-${area.id}"><span class="cl-pill nodot sm">Not scored</span></span>
+                </div>
             </div>
-            <div class="response-buttons">
-                <button class="btn btn-sm response-btn" data-question-id="${questionId}" data-response="Yes">
-                    Yes
-                </button>
-                <button class="btn btn-sm response-btn" data-question-id="${questionId}" data-response="No">
-                    No
-                </button>
-                <button class="btn btn-sm response-btn" data-question-id="${questionId}" data-response="NA">
-                    N/A
-                </button>
+            <div class="area-body" id="questions-${area.id}">
+                ${qs.length ? qs.map(q => renderQuestion(q, area.id, nextNum())).join('') : CL.empty('No questions in this area', '', 'ti-circle-minus')}
             </div>
-        </div>
-    `;
+        </section>`;
 }
 
-// Update progress display
+function renderQuestion(question, thematicAreaId, num) {
+    const id = question.id;
+    const weight = getQuestionWeight(question);
+    const crit = question.isCritical || weight >= 10;
+    const name = 'q-' + id;
+    const opt = (value, label, cls) =>
+        `<input type="radio" name="${name}" id="${name}-${cls}" value="${value}" data-question-id="${id}" data-area-id="${thematicAreaId}">` +
+        `<label for="${name}-${cls}" class="${cls}">${label}</label>`;
+    return `
+        <div class="cl-q" data-question-id="${id}" id="qrow-${id}">
+            <div style="min-width:0">
+                <div class="cl-q-text${crit ? ' critical' : ''}"><span class="q-num">${num}.</span>${CL.esc(question.text)}</div>
+                <div class="cl-q-meta">${weightTag(weight, question)}${isMandatory(question) ? '<span>Required</span>' : '<span>Optional</span>'}</div>
+            </div>
+            <div class="cl-answer" role="radiogroup" aria-label="Response">
+                ${opt('Yes', 'Yes', 'yes')}${opt('No', 'No', 'no')}${opt('NA', 'N/A', 'na')}
+            </div>
+        </div>`;
+}
+
+function onAnswer(e) {
+    const input = e.target;
+    if (!input.matches('input[type="radio"][data-question-id]')) return;
+    const questionId = parseInt(input.dataset.questionId, 10);
+    assessmentData.responses[questionId] = input.value;
+    const row = document.getElementById('qrow-' + questionId);
+    if (row) row.classList.remove('missing');
+    logEvent('assessment', 'question_response', {
+        questionId: questionId,
+        response: input.value,
+        thematicAreaId: parseInt(input.dataset.areaId, 10)
+    });
+    updateProgress();
+}
+
+// Compute totals with the same rules the server uses
+function computeScores() {
+    let total = 0, answered = 0, mandatoryLeft = 0, possible = 0, achieved = 0;
+    const areas = {};
+    (assessmentData.thematicAreas || []).forEach(area => {
+        const a = { possible: 0, achieved: 0, answered: 0, total: 0, mandatoryLeft: 0 };
+        (area.questions || []).forEach(q => {
+            const w = getQuestionWeight(q);
+            const r = assessmentData.responses[q.id];
+            a.total++;
+            if (r) a.answered++;
+            else if (w > 2) a.mandatoryLeft++;
+            if (w <= 0) return;
+            if (r === 'Yes') { a.possible += w; a.achieved += w; }
+            else if (r === 'No') { a.possible += w; }
+        });
+        a.percentage = a.possible > 0 ? (a.achieved / a.possible) * 100 : null;
+        areas[area.id] = a;
+        total += a.total; answered += a.answered; mandatoryLeft += a.mandatoryLeft;
+        possible += a.possible; achieved += a.achieved;
+    });
+    return { total, answered, mandatoryLeft, possible, achieved, percentage: possible > 0 ? (achieved / possible) * 100 : null, areas };
+}
+
 function updateProgress() {
-    // Ensure thematicAreas is always an array
-    if (!assessmentData.thematicAreas || !Array.isArray(assessmentData.thematicAreas)) {
-        assessmentData.thematicAreas = [];
+    const s = computeScores();
+    document.getElementById('answeredCount').textContent = s.answered;
+    document.getElementById('totalCount').textContent = s.total;
+    document.getElementById('answeredBar').style.width = (s.total ? (s.answered / s.total) * 100 : 0).toFixed(1) + '%';
+
+    const left = document.getElementById('mandatoryLeft');
+    left.textContent = s.mandatoryLeft
+        ? s.mandatoryLeft + ' required item' + (s.mandatoryLeft === 1 ? '' : 's') + ' left · ' + (s.total - s.answered) + ' unanswered in total'
+        : (s.answered === s.total ? 'All items answered' : 'All required items answered · ' + (s.total - s.answered) + ' optional left');
+
+    const scoreEl = document.getElementById('overallScore');
+    const levelEl = document.getElementById('overallLevel');
+    if (s.percentage == null) {
+        scoreEl.textContent = '—';
+        scoreEl.className = 'v';
+        levelEl.innerHTML = '<span class="cl-pill nodot">Not scored</span>';
+    } else {
+        const t = CL.tone(s.percentage);
+        scoreEl.textContent = s.percentage.toFixed(1) + '%';
+        scoreEl.className = 'v tone-' + t.key;
+        levelEl.innerHTML = CL.levelPill(t.label);
     }
-    
-    let totalPossible = 0;
-    let totalPossibleAdjusted = 0;
-    let totalAchieved = 0;
-    const thematicProgress = {};
-    
-    // Calculate scores
-    assessmentData.thematicAreas.forEach(area => {
-        // Ensure area.questions is an array
-        if (!area.questions || !Array.isArray(area.questions)) {
-            area.questions = [];
-        }
-        let areaPossibleAdjusted = 0;
-        let areaAchieved = 0;
-        
-        area.questions.forEach(question => {
-            const weight = getQuestionWeight(question);
-            if (weight <= 0) {
-                return;
-            }
-            totalPossible += weight;
-            const response = assessmentData.responses[question.id];
-            
-            if (response === 'Yes') {
-                areaAchieved += weight;
-                totalAchieved += weight;
-                areaPossibleAdjusted += weight;
-            } else if (response === 'NA') {
-                // Exclude NA from adjusted totals
-            } else {
-                areaPossibleAdjusted += weight;
-            }
-        });
-        
-        const areaPercentage = areaPossibleAdjusted > 0 ? (areaAchieved / areaPossibleAdjusted) * 100 : 0;
-        totalPossibleAdjusted += areaPossibleAdjusted;
-        thematicProgress[area.id] = {
-            possible: areaPossibleAdjusted,
-            achieved: areaAchieved,
-            percentage: areaPercentage
-        };
-    });
-    
-    // Update overall score
-    const overallPercentage = totalPossibleAdjusted > 0 ? (totalAchieved / totalPossibleAdjusted) * 100 : 0;
-    const overallScoreEl = document.getElementById('overallScore');
-    const overallProgressBarEl = document.getElementById('overallProgressBar');
-    if (overallScoreEl) {
-        overallScoreEl.textContent = overallPercentage.toFixed(1) + '%';
-    }
-    if (overallProgressBarEl) {
-        overallProgressBarEl.style.width = overallPercentage + '%';
-        overallProgressBarEl.textContent = `${totalAchieved}/${totalPossibleAdjusted}`;
-    }
-    
-    // Update thematic area badges
-    assessmentData.thematicAreas.forEach(area => {
-        const progress = thematicProgress[area.id];
-        const badge = document.getElementById(`badge-${area.id}`);
+
+    const chips = [];
+    assessmentData.thematicAreas.forEach((area, i) => {
+        const a = s.areas[area.id];
+        const answeredEl = document.getElementById('answered-' + area.id);
+        if (answeredEl) answeredEl.textContent = a.answered + ' / ' + a.total + ' answered';
+        const badge = document.getElementById('badge-' + area.id);
         if (badge) {
-            badge.textContent = progress.percentage.toFixed(1) + '%';
-            if (progress.percentage >= 90) {
-                badge.className = 'badge bg-success ms-2';
-            } else if (progress.percentage >= 70) {
-                badge.className = 'badge bg-warning ms-2';
-            } else {
-                badge.className = 'badge bg-danger ms-2';
-            }
+            badge.innerHTML = a.percentage == null
+                ? '<span class="cl-pill nodot sm">Not scored</span>'
+                : '<span class="cl-pill sm ' + CL.tone(a.percentage).key + '">' + a.percentage.toFixed(0) + '%</span>';
         }
+        const done = a.total > 0 && a.answered === a.total;
+        chips.push(`<button type="button" class="area-chip${done ? ' complete' : ''}" data-area="${area.id}" title="${CL.esc(area.name)}">` +
+            (done ? '<i class="ti ti-circle-check"></i>' : '') +
+            `${i + 1}. ${CL.esc(area.name.length > 28 ? area.name.slice(0, 27) + '…' : area.name)} <span class="n">${a.answered}/${a.total}</span></button>`);
     });
-    
-    // Update thematic progress sidebar
-    const container = document.getElementById('thematicProgress');
-    if (container) {
-        container.innerHTML = '<h6 class="mb-2">By Area</h6>';
-        assessmentData.thematicAreas.forEach(area => {
-        const progress = thematicProgress[area.id];
-        const div = document.createElement('div');
-        div.className = 'mb-2';
-        div.innerHTML = `
-            <div class="d-flex justify-content-between mb-1">
-                <small>${area.name.substring(0, 20)}${area.name.length > 20 ? '...' : ''}</small>
-                <small>${progress.percentage.toFixed(0)}%</small>
-            </div>
-            <div class="progress" style="height: 8px;">
-                <div class="progress-bar" role="progressbar" style="width: ${progress.percentage}%"></div>
-            </div>
-        `;
-            container.appendChild(div);
-        });
-    }
+    document.getElementById('thematicProgress').innerHTML = chips.join('');
+
+    const status = document.getElementById('actionStatus');
+    status.innerHTML = s.mandatoryLeft
+        ? '<i class="ti ti-alert-circle tone-warn"></i><span><b>' + s.mandatoryLeft + '</b> required item' + (s.mandatoryLeft === 1 ? '' : 's') + ' still to answer</span>'
+        : '<i class="ti ti-circle-check tone-good"></i><span>Ready to submit' + (s.percentage != null ? ' · score <b>' + s.percentage.toFixed(1) + '%</b>' : '') + '</span>';
+    return s;
 }
 
-// Submit assessment
-async function submitAssessment(event) {
-    if (event) {
-        event.preventDefault();
-        event.stopPropagation();
-    }
-    // Guard against double-clicks / duplicate listeners posting twice
-    if (isSubmittingAssessment) {
-        return;
-    }
-
-    if (window.EventLogger) {
-        window.EventLogger.log('assessment', 'submit_start', {
-            typeId: assessmentData.typeId,
-            healthWorkerId: assessmentData.healthWorkerId,
-            responseCount: Object.keys(assessmentData.responses).length,
-            timestamp: new Date().toISOString()
-        });
-    }
-    
-    // Ensure thematicAreas is loaded
-    if (!assessmentData.thematicAreas || !Array.isArray(assessmentData.thematicAreas) || assessmentData.thematicAreas.length === 0) {
-        alert('Assessment data is not loaded. Please refresh the page and try again.');
-        if (window.EventLogger) {
-            window.EventLogger.log('assessment', 'submit_failed', {
-                reason: 'data_not_loaded',
-                timestamp: new Date().toISOString()
-            });
-        }
-        return;
-    }
-    
-    // Validate: all questions with weight > 2 must have a response
-    let mandatoryUnanswered = 0;
-    assessmentData.thematicAreas.forEach(area => {
-        // Ensure area.questions is an array
-        if (!area.questions || !Array.isArray(area.questions)) {
-            return; // Skip this area if questions are not loaded
-        }
-        area.questions.forEach(question => {
-            const weight = getQuestionWeight(question);
-            if (weight > 2 && !assessmentData.responses[question.id]) {
-                mandatoryUnanswered++;
+// Scroll to the next unanswered item (or next required one when onlyMandatory)
+function jumpToUnanswered(onlyMandatory) {
+    for (const area of assessmentData.thematicAreas) {
+        for (const q of area.questions || []) {
+            if (assessmentData.responses[q.id]) continue;
+            if (onlyMandatory && !isMandatory(q)) continue;
+            const row = document.getElementById('qrow-' + q.id);
+            if (row) {
+                row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                const first = row.querySelector('input');
+                if (first) first.focus({ preventScroll: true });
             }
-        });
+            return true;
+        }
+    }
+    CL.toast('Every item has an answer.', 'good');
+    return false;
+}
+
+async function submitAssessment(event) {
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    if (isSubmittingAssessment) return; // guard against double submit
+
+    logEvent('assessment', 'submit_start', {
+        typeId: assessmentData.typeId,
+        healthWorkerId: assessmentData.healthWorkerId,
+        responseCount: Object.keys(assessmentData.responses).length
     });
 
+    if (!assessmentData.thematicAreas.length) {
+        CL.toast('Assessment questions are not loaded. Refresh the page and try again.', 'bad');
+        logEvent('assessment', 'submit_failed', { reason: 'data_not_loaded' });
+        return;
+    }
+
+    // All critical and important items (weight > 2) need a response
+    let mandatoryUnanswered = 0;
+    assessmentData.thematicAreas.forEach(area => (area.questions || []).forEach(q => {
+        const missing = isMandatory(q) && !assessmentData.responses[q.id];
+        const row = document.getElementById('qrow-' + q.id);
+        if (row) row.classList.toggle('missing', missing);
+        if (missing) mandatoryUnanswered++;
+    }));
     if (mandatoryUnanswered > 0) {
-        alert(`Please answer all mandatory questions (${mandatoryUnanswered} remaining). Mandatory questions are weight > 2.`);
-        if (window.EventLogger) {
-            window.EventLogger.log('assessment', 'submit_failed', {
-                reason: 'mandatory_questions_unanswered',
-                count: mandatoryUnanswered,
-                timestamp: new Date().toISOString()
-            });
-        }
+        CL.toast(mandatoryUnanswered + ' required item' + (mandatoryUnanswered === 1 ? ' is' : 's are') + ' unanswered. They are highlighted in red.', 'warn');
+        logEvent('assessment', 'submit_failed', { reason: 'mandatory_questions_unanswered', count: mandatoryUnanswered });
+        jumpToUnanswered(true);
         return;
     }
-    
-    // Validate health worker selection
-    if (!assessmentData.healthWorkerId) {
-        alert('Health worker information is missing. Please go back and select a health worker.');
-        return;
-    }
+
     const healthWorkerId = parseInt(assessmentData.healthWorkerId, 10);
     if (!Number.isInteger(healthWorkerId) || healthWorkerId <= 0) {
-        alert('Health worker information is invalid. Please go back and select a health worker again.');
+        CL.toast('Health worker information is invalid. Go back and select the health worker again.', 'bad');
         return;
     }
-    
+
     const submitBtn = document.getElementById('submitAssessment');
     isSubmittingAssessment = true;
     submitBtn.disabled = true;
     submitBtn.setAttribute('aria-busy', 'true');
-    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Submitting...';
-    
+    submitBtn.innerHTML = '<span class="cl-spinner" style="border-color:rgba(255,255,255,.4);border-top-color:#fff"></span>Submitting…';
+
     try {
-        const assessorName = document.getElementById('assessorName').value;
-        const notes = document.getElementById('notes').value;
-        
-        const response = await fetch(`${API_BASE}/assessments`, {
+        const result = await CL.api(`${API_BASE}/assessments`, {
             method: 'POST',
-            headers: getAuthHeaders('application/json'),
-            body: JSON.stringify({
+            body: {
                 healthWorkerId: healthWorkerId,
-                facilityId: parseInt(assessmentData.facilityId),
-                assessmentTypeId: parseInt(assessmentData.typeId),
-                assessorName: assessorName,
-                notes: notes,
+                facilityId: parseInt(assessmentData.facilityId, 10),
+                assessmentTypeId: parseInt(assessmentData.typeId, 10),
+                assessorName: document.getElementById('assessorName').value,
+                notes: document.getElementById('notes').value,
                 responses: assessmentData.responses
-            })
+            }
         });
-        
-        if (!response.ok) {
-            throw new Error('Failed to submit assessment');
-        }
-        
-        const result = await response.json();
-        
-        if (window.EventLogger) {
-            window.EventLogger.log('assessment', 'submit_success', {
-                assessmentId: result.id,
-                percentage: result.percentage,
-                performanceLevel: result.performanceLevel,
-                timestamp: new Date().toISOString()
-            });
-        }
-        
-        alert(`Assessment submitted successfully!\nScore: ${result.percentage.toFixed(1)}% - ${result.performanceLevel}`);
-        window.location.href = `view-assessment.html?id=${result.id}`;
+        logEvent('assessment', 'submit_success', {
+            assessmentId: result.id,
+            percentage: result.percentage,
+            performanceLevel: result.performanceLevel
+        });
+        showResult(result);
     } catch (error) {
-        console.error('Error submitting assessment:', error);
-        
-        if (window.EventLogger) {
-            window.EventLogger.log('assessment', 'submit_error', {
-                error: error.message,
-                timestamp: new Date().toISOString()
-            });
-        }
-        
-        alert('Error submitting assessment. Please try again.');
+        console.error('Error submitting assessment:', error.message);
+        logEvent('assessment', 'submit_error', { error: error.message });
+        CL.toast('Could not submit the assessment: ' + error.message, 'bad');
         isSubmittingAssessment = false;
         submitBtn.disabled = false;
         submitBtn.removeAttribute('aria-busy');
-        submitBtn.innerHTML = '<i class="bi bi-check-circle"></i> Submit Assessment';
+        submitBtn.innerHTML = '<i class="ti ti-circle-check"></i>Submit assessment';
     }
 }
 
-function getQuestionWeight(question) {
-    const weight = Number(question.scoreWeight ?? question.score_weight ?? 0);
-    if (Number.isNaN(weight)) {
-        return 0;
-    }
-    return weight;
-}
+function showResult(result) {
+    const s = computeScores();
+    const pct = Number(result.percentage) || 0;
+    const t = CL.tone(pct);
+    const level = result.performanceLevel || t.label;
+    const hw = assessmentData.healthWorker || {};
+    const counts = { Yes: 0, No: 0, NA: 0 };
+    Object.values(assessmentData.responses).forEach(r => { if (counts[r] != null) counts[r]++; });
 
+    const areaRows = assessmentData.thematicAreas.map(area => {
+        const a = s.areas[area.id];
+        const scored = a.percentage != null;
+        return `<div class="cl-row area-result">
+            <div style="font-weight:600">${CL.esc(area.name)}</div>
+            <div>${scored ? CL.scoreBar(a.percentage) : '<span class="text-faint">All N/A</span>'}</div>
+            <div class="num text-muted">${a.achieved}/${a.possible}</div>
+            <div>${scored ? CL.pctPill(a.percentage, true) : '<span class="cl-pill nodot sm">Not scored</span>'}</div>
+        </div>`;
+    }).join('');
+
+    const view = document.getElementById('resultView');
+    view.innerHTML = `
+        <section class="cl-card" style="padding:28px 32px">
+            <div class="cl-row-flex"><span class="cl-pill good"><i class="ti ti-check"></i>Assessment submitted</span>
+                ${result.deduplicated ? '<span class="cl-pill info nodot">Matched an assessment saved in the last minute — no duplicate was created</span>' : ''}</div>
+            <div class="cl-hero-score">
+                <div class="cl-stack">
+                    <div class="cl-label" style="color:var(--cl-muted)">Overall proficiency · ${CL.esc(hw.fullName || '')}</div>
+                    <div class="cl-row-flex" style="align-items:baseline;gap:16px">
+                        <div class="big tone-${t.key}">${pct.toFixed(1)}%</div>
+                        ${CL.levelPill(level)}
+                    </div>
+                    <div class="text-muted">${CL.fmtNum(result.achieved)} of ${CL.fmtNum(result.totalPossible)} points · ${counts.Yes} Yes · ${counts.No} No · ${counts.NA} N/A</div>
+                    <div class="cl-bar lg"><span class="${t.key}" style="width:${Math.min(100, pct).toFixed(1)}%"></span></div>
+                </div>
+                <div class="side">
+                    <div class="cl-label" style="color:var(--cl-muted)">Scoring bands</div>
+                    <div class="cl-band"><span><span class="sw" style="background:var(--cl-good)"></span>Proficient</span><span class="rng">&gt; 90%</span></div>
+                    <div class="cl-band"><span><span class="sw" style="background:var(--cl-warn-bar)"></span>Competent</span><span class="rng">70 – 90%</span></div>
+                    <div class="cl-band"><span><span class="sw" style="background:var(--cl-bad)"></span>Not Acceptable</span><span class="rng">&lt; 70%</span></div>
+                </div>
+            </div>
+        </section>
+        <section class="cl-card flush">
+            <div class="cl-card-head"><div><h2 class="cl-card-title">Score by thematic area</h2><p class="cl-card-sub">${CL.esc(assessmentData.typeName)} · ${CL.esc(assessmentData.facilityName || '')}</p></div></div>
+            <div class="cl-rows-head area-result"><div>Thematic area</div><div>Score</div><div>Points</div><div>Level</div></div>
+            ${areaRows}
+        </section>
+        <div class="cl-row-flex" style="justify-content:flex-end">
+            <a class="cl-btn cl-btn-ghost" href="home.html"><i class="ti ti-plus"></i>New assessment</a>
+            <a class="cl-btn cl-btn-primary" href="view-assessment.html?id=${encodeURIComponent(result.id)}"><i class="ti ti-file-text"></i>Open full report</a>
+        </div>`;
+
+    document.getElementById('formView').hidden = true;
+    document.getElementById('pageSub').textContent = 'Submitted ' + CL.fmtDateTime(new Date()) + '.';
+    document.getElementById('backBtn').hidden = true;
+    view.hidden = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}

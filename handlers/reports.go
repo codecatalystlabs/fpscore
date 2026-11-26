@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,6 +15,17 @@ import (
 	"github.com/jung-kurt/gofpdf"
 	"github.com/xuri/excelize/v2"
 )
+
+// mohLogoPath locates the Ministry of Health seal used in report headers.
+// The server normally runs from the project root, but also try cmd/.
+func mohLogoPath() string {
+	for _, p := range []string{filepath.Join("public", "moh-logo.png"), filepath.Join("..", "public", "moh-logo.png")} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
 
 // ExportAssessmentsPDF generates a professional PDF report for assessments
 func ExportAssessmentsPDF(c *fiber.Ctx) error {
@@ -288,8 +301,8 @@ func ExportAssessmentsPDF(c *fiber.Ctx) error {
 	pdf.SetCreator("FP Score Tool", false)
 
 	// Define colors (RGB values 0-255, converted to 0-1)
-	pdf.SetDrawColor(13, 110, 253) // Primary blue
-	pdf.SetFillColor(13, 110, 253)
+	pdf.SetDrawColor(15, 107, 76) // Clinical Light brand green
+	pdf.SetFillColor(15, 107, 76)
 	pdf.SetTextColor(255, 255, 255) // White text
 
 	// Get user information for ownership
@@ -302,13 +315,27 @@ func ExportAssessmentsPDF(c *fiber.Ctx) error {
 		userEmail = email
 	}
 
-	// Header
+	// Header: Ministry of Health seal + title, Clinical Light green rule
 	pdf.AddPage()
-	pdf.SetFont("Arial", "B", 20)
-	pdf.SetFillColor(13, 110, 253)
-	pdf.Rect(10, 10, 190, 25, "F")
-	pdf.SetXY(15, 15)
-	pdf.Cell(180, 10, "Family Planning Assessment Report")
+	textX := 15.0
+	if logo := mohLogoPath(); logo != "" {
+		pdf.ImageOptions(logo, 10, 9, 24, 24, false, gofpdf.ImageOptions{ImageType: "PNG", ReadDpi: false}, 0, "")
+		textX = 38
+	}
+	pdf.SetTextColor(91, 107, 100)
+	pdf.SetFont("Arial", "B", 8)
+	pdf.SetXY(textX, 12)
+	pdf.Cell(160, 5, "MINISTRY OF HEALTH  |  THE REPUBLIC OF UGANDA")
+	pdf.SetTextColor(20, 32, 27)
+	pdf.SetFont("Arial", "B", 18)
+	pdf.SetXY(textX, 18)
+	pdf.Cell(160, 9, "Family Planning Assessment Report")
+	pdf.SetTextColor(91, 107, 100)
+	pdf.SetFont("Arial", "", 9)
+	pdf.SetXY(textX, 27)
+	pdf.Cell(160, 5, "Proficiency Score Tool  -  Integrated RH Tools")
+	pdf.SetFillColor(15, 107, 76)
+	pdf.Rect(10, 35.5, 190, 1, "F")
 
 	// Report metadata and ownership section
 	pdf.SetTextColor(0, 0, 0)
@@ -434,8 +461,8 @@ func ExportAssessmentsPDF(c *fiber.Ctx) error {
 	yPos += 45
 
 	// Table Header
-	pdf.SetDrawColor(13, 110, 253)
-	pdf.SetFillColor(13, 110, 253)
+	pdf.SetDrawColor(15, 107, 76)
+	pdf.SetFillColor(15, 107, 76)
 	pdf.SetTextColor(255, 255, 255)
 	pdf.SetFont("Arial", "B", 9)
 
@@ -477,8 +504,8 @@ func ExportAssessmentsPDF(c *fiber.Ctx) error {
 		if yPos+rowHeight > 270 {
 			pdf.AddPage()
 			// Redraw header on new page
-			pdf.SetDrawColor(13, 110, 253)
-			pdf.SetFillColor(13, 110, 253)
+			pdf.SetDrawColor(15, 107, 76)
+			pdf.SetFillColor(15, 107, 76)
 			pdf.SetTextColor(255, 255, 255)
 			pdf.SetFont("Arial", "B", 9)
 			pdf.Rect(10, 10, 190, headerHeight, "F")

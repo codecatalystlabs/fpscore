@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -18,14 +19,15 @@ import (
 // Section %  = achieved/possible * 100
 // Domain %   = average of section percentages in that domain (sections with possible>0)
 // Grand %    = average of the 6 domain percentages
-// Performance level (same as FP proficiency): Proficient >90%, Competent 70–89%, Not Acceptable <70%
+// Performance level (RH SPARS bands): Good 80–100%, Average 51–79%, Below Acceptable 50% and below
 
 type RHSParsCreateRequest struct {
 	FacilityID               int               `json:"facilityId"`
 	SupervisionType          string            `json:"supervisionType"`
 	SupervisionDate          string            `json:"supervisionDate"`
 	NextSupervisionDate      string            `json:"nextSupervisionDate"`
-	RHSupplier               string            `json:"rhSupplier"`
+	RHSupplier               string            `json:"rhSupplier"`  // legacy single value or comma-separated list
+	RHSuppliers              []string          `json:"rhSuppliers"` // multi-select: any of NMS, JMS
 	FacilityTypeDetail       string            `json:"facilityTypeDetail"`
 	FacilityOwnership        string            `json:"facilityOwnership"`
 	PrimaryContactName       string            `json:"primaryContactName"`
@@ -55,6 +57,41 @@ type RHSParsCreateRequest struct {
 	} `json:"actionPlan"`
 }
 
+// rhsParsPhonePattern: a telephone number starts with 0 and has no more than 10 digits.
+var rhsParsPhonePattern = regexp.MustCompile(`^0\d{6,9}$`)
+
+// rhsParsSupplierOrder is the canonical order suppliers are stored in.
+var rhsParsSupplierOrder = []string{"NMS", "JMS"}
+
+// normalizeRHSuppliers merges the multi-select list with the legacy single/comma-separated value,
+// validates each entry (NMS or JMS), removes duplicates and returns "NMS, JMS" style text.
+func normalizeRHSuppliers(list []string, legacy string) (string, error) {
+	raw := append([]string{}, list...)
+	if strings.TrimSpace(legacy) != "" {
+		raw = append(raw, strings.Split(legacy, ",")...)
+	}
+	picked := map[string]bool{}
+	for _, v := range raw {
+		v = strings.ToUpper(strings.TrimSpace(v))
+		if v == "" {
+			continue
+		}
+		if v != "NMS" && v != "JMS" {
+			return "", fmt.Errorf("RH supplier / warehouse must be NMS, JMS or both")
+		}
+		picked[v] = true
+	}
+	if len(picked) == 0 {
+		return "", fmt.Errorf("Select at least one RH supplier / warehouse (NMS and/or JMS)")
+	}
+	out := []string{}
+	for _, v := range rhsParsSupplierOrder {
+		if picked[v] {
+			out = append(out, v)
+		}
+	}
+	return strings.Join(out, ", "), nil
+}
 func nullDate(s string) interface{} {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -151,7 +188,7 @@ func GetRHSParsQuestions(c *fiber.Ctx) error {
 	rows, err := database.DB.Query(`
 		SELECT id, question_text, score_weight, display_order
 		FROM rhspars_questions
-		WHERE thematic_area_id = $1
+		WHERE thematic_area_id = $1 AND is_active
 		ORDER BY display_order, id
 	`, thematicAreaID)
 	if err != nil {
@@ -212,7 +249,7 @@ func GetRHSParsStructure(c *fiber.Ctx) error {
 			qRows, err := database.DB.Query(`
 				SELECT id, question_text, score_weight, display_order
 				FROM rhspars_questions
-				WHERE thematic_area_id = $1
+				WHERE thematic_area_id = $1 AND is_active
 				ORDER BY display_order, id
 			`, taID)
 			if err != nil {
@@ -254,11 +291,14 @@ func CreateRHSParsAssessment(c *fiber.Ctx) error {
 	if req.FacilityID == 0 {
 		return fiber.NewError(400, "facilityId is required")
 	}
-	supplier := strings.TrimSpace(req.RHSupplier)
-	if supplier != "NMS" && supplier != "JMS" {
-		return fiber.NewError(400, "RH supplier / warehouse must be NMS or JMS")
+	suppliers, err := normalizeRHSuppliers(req.RHSuppliers, req.RHSupplier)
+	if err != nil {
+		return fiber.NewError(400, err.Error())
 	}
-	req.RHSupplier = supplier
+	req.RHSupplier = suppliers
+	if phone := strings.TrimSpace(req.PrimaryContactPhone); phone != "" && !rhsParsPhonePattern.MatchString(phone) {
+		return fiber.NewError(400, "Telephone must start with 0 and have 7 to 10 digits")
+	}
 
 	userID, _ := c.Locals("userID").(int)
 
@@ -321,6 +361,7 @@ func CreateRHSParsAssessment(c *fiber.Ctx) error {
 		FROM rhspars_questions q
 		JOIN rhspars_thematic_areas ta ON q.thematic_area_id = ta.id
 		JOIN rhspars_domains d ON ta.domain_id = d.id
+		WHERE q.is_active
 	`)
 	if err != nil {
 		return err
@@ -444,7 +485,7 @@ func CreateRHSParsAssessment(c *fiber.Ctx) error {
 		}
 		grand = sum / float64(len(assessed))
 	}
-	performanceLevel := PerformanceLevelFromPercentage(grand)
+	performanceLevel := RHSParsLevelFromPercentage(grand)
 
 	_, err = tx.Exec(`
 		UPDATE rhspars_assessments SET
@@ -604,7 +645,7 @@ func GetRHSParsAssessments(c *fiber.Ctx) error {
 			grand = storedGrand
 		}
 		if mat.Valid || fp.Valid || anc.Valid || com.Valid || hi.Valid || gf.Valid {
-			performanceLevel = PerformanceLevelFromPercentage(grand)
+			performanceLevel = RHSParsLevelFromPercentage(grand)
 		}
 		out = append(out, map[string]interface{}{
 			"id": id,
@@ -705,6 +746,13 @@ func GetRHSParsAssessment(c *fiber.Ctx) error {
 		return err
 	}
 
+	// Non-admins may only open visits at facilities inside their admin areas.
+	if ok, err := facilityInScope(c.Locals("userID").(int), assessment.FacilityID); err != nil {
+		return err
+	} else if !ok {
+		return fiber.NewError(404, "RH SPARS assessment not found")
+	}
+
 	domainRows, err := database.DB.Query(`
 		SELECT d.id, d.code, d.name, COALESCE(ds.percentage_score, 0)
 		FROM rhspars_domains d
@@ -725,7 +773,7 @@ func GetRHSParsAssessment(c *fiber.Ctx) error {
 		}
 		domainScores = append(domainScores, map[string]interface{}{
 			"id": dID, "code": code, "name": name, "percentage": pct,
-			"performanceLevel": PerformanceLevelFromPercentage(pct),
+			"performanceLevel": RHSParsLevelFromPercentage(pct),
 		})
 	}
 
@@ -752,7 +800,7 @@ func GetRHSParsAssessment(c *fiber.Ctx) error {
 		sectionScores = append(sectionScores, map[string]interface{}{
 			"thematicAreaId": taID, "name": taName, "domainCode": domainCode,
 			"possible": possible, "achieved": achieved, "percentage": pct,
-			"performanceLevel": PerformanceLevelFromPercentage(pct),
+			"performanceLevel": RHSParsLevelFromPercentage(pct),
 		})
 	}
 
@@ -864,7 +912,7 @@ func GetRHSParsAssessment(c *fiber.Ctx) error {
 			"grandPercentage": assessment.GrandPercentage,
 			"totalPossible": assessment.TotalPossible,
 			"achieved": assessment.Achieved,
-			"performanceLevel": assessment.PerformanceLevel,
+			"performanceLevel": RHSParsLevelFromPercentage(assessment.GrandPercentage),
 			"createdAt": assessment.CreatedAt,
 		},
 		"domainScores": domainScores,

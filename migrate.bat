@@ -21,6 +21,7 @@ for %%F in (
     update-fp-tool-2026-04-06.sql
     role-cleanup-and-facility-hierarchy-role.sql
     schema-rhspars.sql
+    migration-rhspars-tool-update-2026-11-26.sql
     seed-rhspars-questions.sql
     seed-tool-roles.sql
     migration-rhspars-scoring.sql

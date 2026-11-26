@@ -11,6 +11,7 @@ type NavigationItem struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
 	Icon  string `json:"icon"`
+	Group string `json:"group"` // workspace | admin | switch
 }
 
 // GetNavigationItems returns nav items for the selected tool only.
@@ -44,7 +45,8 @@ func GetNavigationItems(c *fiber.Ctx) error {
 		items = append(items, NavigationItem{
 			Label: "All tools",
 			URL:   "tools.html",
-			Icon:  "bi-grid-3x3-gap",
+			Icon:  "ti-grid-dots",
+			Group: "switch",
 		})
 	}
 
@@ -56,27 +58,31 @@ func GetNavigationItems(c *fiber.Ctx) error {
 		items = append(items, NavigationItem{
 			Label: "Assessments",
 			URL:   "home.html",
-			Icon:  "bi-clipboard-check",
+			Icon:  "ti-clipboard-check",
+			Group: "workspace",
 		})
 		if hasPermission("dashboard.view") || hasPermission("assessments.view") {
 			items = append(items, NavigationItem{
 				Label: "Dashboard",
 				URL:   "dashboard.html",
-				Icon:  "bi-speedometer2",
+				Icon:  "ti-gauge",
+				Group: "workspace",
 			})
 		}
 		if hasPermission("reports.view") || hasPermission("reports.export") {
 			items = append(items, NavigationItem{
 				Label: "Reports",
 				URL:   "reports.html",
-				Icon:  "bi-file-earmark-text",
+				Icon:  "ti-file-text",
+				Group: "workspace",
 			})
 		}
 		if hasPermission("health_workers.view") || hasPermission("health_workers.create") {
 			items = append(items, NavigationItem{
 				Label: "Health Workers",
 				URL:   "health-workers.html",
-				Icon:  "bi-person-badge",
+				Icon:  "ti-id-badge-2",
+				Group: "workspace",
 			})
 		}
 		appendAdminNav(&items, hasPermission)
@@ -88,20 +94,23 @@ func GetNavigationItems(c *fiber.Ctx) error {
 		items = append(items, NavigationItem{
 			Label: "New visit",
 			URL:   "rhspars-home.html",
-			Icon:  "bi-hospital",
+			Icon:  "ti-building-hospital",
+			Group: "workspace",
 		})
 		if hasPermission("rhspars.view") || hasPermission("dashboard.view") {
 			items = append(items, NavigationItem{
 				Label: "Dashboard",
 				URL:   "rhspars-dashboard.html",
-				Icon:  "bi-speedometer2",
+				Icon:  "ti-gauge",
+				Group: "workspace",
 			})
 		}
 		if hasPermission("rhspars.view") {
 			items = append(items, NavigationItem{
 				Label: "History",
 				URL:   "rhspars-history.html",
-				Icon:  "bi-clock-history",
+				Icon:  "ti-history",
+				Group: "workspace",
 			})
 		}
 		appendAdminNav(&items, hasPermission)
@@ -119,28 +128,32 @@ func appendAdminNav(items *[]NavigationItem, hasPermission func(string) bool) {
 		*items = append(*items, NavigationItem{
 			Label: "Users",
 			URL:   "users.html",
-			Icon:  "bi-people",
+			Icon:  "ti-users",
+			Group: "admin",
 		})
 	}
 	if hasPermission("roles.view") {
 		*items = append(*items, NavigationItem{
 			Label: "Roles & permissions",
 			URL:   "roles.html",
-			Icon:  "bi-shield-check",
+			Icon:  "ti-shield-check",
+			Group: "admin",
 		})
 	}
 	if hasPermission("facilities.view") || hasPermission("admin.areas.view") {
 		*items = append(*items, NavigationItem{
 			Label: "Geography & facilities",
 			URL:   "facilities.html",
-			Icon:  "bi-geo-alt",
+			Icon:  "ti-map-pin",
+			Group: "admin",
 		})
 	}
 	if hasPermission("logs.view") {
 		*items = append(*items, NavigationItem{
 			Label: "Audit Trail",
 			URL:   "logs.html",
-			Icon:  "bi-journal-text",
+			Icon:  "ti-notebook",
+			Group: "admin",
 		})
 	}
 }

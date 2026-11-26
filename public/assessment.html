@@ -3,172 +3,163 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Assessment Form - Family Planning Score Tool</title>
+    <title>Assessment · Proficiency Score Tool</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="moh-theme.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="clinical.css" rel="stylesheet">
     <style>
-        .accordion-button {
-            font-weight: 600;
+        .ctx-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: center; }
+        .ctx-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .ctx-item .k { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--cl-faint); }
+        .ctx-item .v { font-size: 15px; font-weight: 600; }
+
+        /* Sticky progress strip */
+        .as-progress {
+            position: sticky; top: var(--cl-topbar-h); z-index: 20;
+            background: var(--cl-surface); border: 1px solid var(--cl-line); border-radius: var(--cl-radius);
+            padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--cl-shadow-sm);
         }
-        .accordion-button:not(.collapsed) {
-            background: var(--moh-green-soft);
-            color: var(--moh-green-dark);
+        .as-progress .row1 { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+        .as-progress .metric { display: flex; flex-direction: column; gap: 2px; }
+        .as-progress .metric .k { font-size: 12px; color: var(--cl-muted); font-weight: 600; }
+        .as-progress .metric .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+        .as-progress .grow { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 6px; }
+        .area-nav { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+        .area-chip {
+            flex: none; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 999px;
+            border: 1px solid var(--cl-line); background: #fff; font: 600 12px/1 var(--cl-font); color: var(--cl-ink-2); cursor: pointer; white-space: nowrap;
         }
-        .question-item {
-            padding: 1rem;
-            border-bottom: 1px solid #e9ecef;
+        .area-chip:hover { border-color: var(--cl-green); color: var(--cl-green-700); }
+        .area-chip .n { color: var(--cl-faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+        .area-chip.complete { background: var(--cl-green-25); border-color: var(--cl-green-100); color: var(--cl-green-700); }
+        .area-chip.complete .n { color: var(--cl-green); }
+
+        /* Thematic area sections */
+        .area-card { scroll-margin-top: calc(var(--cl-topbar-h) + 150px); }
+        .area-card .cl-card-head .idx {
+            width: 28px; height: 28px; border-radius: 8px; flex: none; background: var(--cl-green-50); color: var(--cl-green-700);
+            font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
         }
-        .question-item:last-child {
-            border-bottom: none;
+        .area-card .cl-card-head .cl-step { align-items: flex-start; }
+        .area-body { padding: 0 24px; }
+        .area-body .cl-q { scroll-margin-top: calc(var(--cl-topbar-h) + 150px); }
+        .cl-q.missing { background: var(--cl-bad-bg); margin: 0 -24px; padding-left: 24px; padding-right: 24px; }
+        .cl-q.missing .cl-answer { box-shadow: 0 0 0 2px var(--cl-bad); }
+        .q-num { color: var(--cl-faint); font-variant-numeric: tabular-nums; margin-right: 6px; font-weight: 500; }
+
+        /* Sticky submit bar */
+        .as-actionbar {
+            position: sticky; bottom: 0; z-index: 20; margin: 0 -40px -56px; padding: 14px 40px;
+            background: rgba(255,255,255,.96); backdrop-filter: blur(6px); border-top: 1px solid var(--cl-line);
+            display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
         }
-        .response-buttons {
-            display: flex;
-            gap: 0.5rem;
-            flex-wrap: wrap;
+        .as-actionbar .status { font-size: 14px; color: var(--cl-muted); display: flex; align-items: center; gap: 8px; }
+        .as-actionbar .status b { color: var(--cl-ink); }
+
+        /* Result */
+        .area-result { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 90px 150px; }
+
+        @media (max-width: 900px) {
+            .ctx-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+            .as-actionbar { margin: 0 -16px -48px; padding: 12px 16px; }
+            .area-result { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+            .area-result.cl-rows-head { display: none; }
         }
-        .response-btn {
-            min-width: 80px;
-        }
-        .response-btn.active {
-            background: var(--moh-green);
-            border-color: var(--moh-green);
-            color: #fff;
-        }
-        .score-badge {
-            font-size: 0.85rem;
-            padding: 0.25rem 0.5rem;
-        }
-        .critical-badge {
-            background-color: #dc3545;
-            color: white;
-        }
-        .important-badge {
-            background-color: #ffc107;
-            color: #000;
-        }
-        .normal-badge {
-            background-color: #6c757d;
-            color: white;
-        }
-        .info-section {
-            background: #f8f9fa;
-            padding: 1rem;
-            border-radius: 0.5rem;
-            margin-bottom: 1rem;
-        }
-        .progress-section {
-            position: sticky;
-            top: 20px;
-            z-index: 100;
+        @media (max-width: 600px) {
+            .cl-q { flex-direction: column; gap: 12px; }
+            .area-body { padding: 0 16px; }
+            .cl-q.missing { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+            .as-actionbar .cl-btn { flex: 1; }
         }
     </style>
 </head>
-<body class="moh-body" data-nav-tool="proficiency">
-    <header class="moh-topbar">
-        <a class="moh-brand" href="tools.html">
-            <div class="moh-brand-mark"><i class="bi bi-shield-check"></i></div>
-            <div class="moh-brand-text">
-                <div class="eyebrow">Proficiency Score Tool</div>
-                <div class="title">Ministry of Health</div>
-            </div>
-        </a>
-        <div class="moh-topbar-actions">
-            <a class="moh-btn moh-btn-ghost" href="tools.html"><i class="bi bi-grid"></i> All tools</a>
-            <button type="button" class="moh-btn moh-btn-ghost" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
-        </div>
-    </header>
-    <div class="moh-layout">
-        <aside class="moh-sidebar">
-            <div class="nav-heading">Navigation</div>
-            <div id="navigationItems"></div>
-        </aside>
-        <main class="moh-main">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <div class="moh-hero mb-0 flex-grow-1 me-3">
-                    <h1 class="h5 mb-1" style="color:var(--moh-green-dark)">
-                        <i class="bi bi-clipboard-check"></i> Assessment Form
-                    </h1>
-                    <p class="mb-0 small text-muted" id="assessmentTypeName"></p>
-                </div>
-                <a href="home.html" class="moh-btn moh-btn-ghost">
-                    <i class="bi bi-arrow-left"></i> Back
-                </a>
-            </div>
-
-        <div class="row">
-            <div class="col-lg-9">
-                <!-- Assessment Info -->
-                <div class="info-section">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <strong>Facility:</strong> <span id="facilityName"></span>
-                        </div>
-                        <div class="col-md-6">
-                            <strong>Assessment Type:</strong> <span id="assessmentTypeDisplay"></span>
-                        </div>
+<body class="cl" data-nav-tool="proficiency">
+<div class="cl-app">
+    <header class="cl-topbar" data-shell="topbar"></header>
+    <div class="cl-frame">
+        <aside class="cl-sidebar" data-shell="sidebar"></aside>
+        <main class="cl-main">
+            <div class="cl-page">
+                <div class="cl-page-head">
+                    <div>
+                        <div class="cl-crumb"><a href="home.html">Proficiency Score Tool / Assessments</a> / New assessment</div>
+                        <h1 class="cl-title" id="assessmentTypeName">Assessment</h1>
+                        <p class="cl-sub" id="pageSub">Score each item Yes, No or N/A. Critical and important items must be answered before submitting.</p>
                     </div>
-                    <div class="row mt-2">
-                        <div class="col-md-6">
-                            <label class="form-label">Health Worker <span class="text-danger">*</span></label>
-                            <select class="form-select form-select-sm" id="healthWorkerSelect" required disabled>
-                                <option value="">Loading...</option>
-                            </select>
-                            <small class="text-muted">Health worker selected from previous page</small>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Assessor Name</label>
-                            <input type="text" class="form-control form-control-sm" id="assessorName">
-                        </div>
-                    </div>
-                    <div class="row mt-2">
-                        <div class="col-12">
-                            <label class="form-label">Notes (Optional)</label>
-                            <textarea class="form-control form-control-sm" id="notes" rows="2"></textarea>
-                        </div>
+                    <div class="cl-actions">
+                        <a href="home.html" class="cl-btn cl-btn-ghost" id="backBtn"><i class="ti ti-arrow-left"></i>Back</a>
                     </div>
                 </div>
 
-                <!-- Thematic Areas Accordion -->
-                <div class="accordion" id="thematicAreasAccordion">
-                    <!-- Thematic areas will be loaded here -->
-                </div>
-
-                <!-- Submit Button -->
-                <div class="d-grid gap-2 my-4">
-                    <button type="button" class="btn btn-primary btn-lg" id="submitAssessment">
-                        <i class="bi bi-check-circle"></i> Submit Assessment
-                    </button>
-                </div>
-            </div>
-
-            <div class="col-lg-3">
-                <div class="card progress-section">
-                    <div class="card-body">
-                        <h6 class="card-title">Progress</h6>
-                        <div class="mb-3">
-                            <div class="d-flex justify-content-between mb-1">
-                                <small>Overall Score</small>
-                                <small id="overallScore">0%</small>
+                <div id="formView" class="cl-stack lg">
+                    <!-- Context -->
+                    <section class="cl-card">
+                        <div class="ctx-grid">
+                            <div class="cl-cell-main">
+                                <span class="cl-avatar lg" id="hwAvatar">…</span>
+                                <div class="ctx-item">
+                                    <span class="k">Health worker</span>
+                                    <span class="v" id="healthWorkerName"><span class="cl-skel" style="display:inline-block;width:160px"></span></span>
+                                    <span class="cl-help" id="healthWorkerContact"></span>
+                                </div>
                             </div>
-                            <div class="progress" style="height: 20px;">
-                                <div class="progress-bar" id="overallProgressBar" role="progressbar" style="width: 0%"></div>
+                            <div class="ctx-item"><span class="k">Facility</span><span class="v" id="facilityName">—</span></div>
+                            <div class="ctx-item"><span class="k">Assessment type</span><span class="v" id="assessmentTypeDisplay">—</span></div>
+                        </div>
+                        <hr class="cl-divider">
+                        <div class="cl-form-grid c3">
+                            <div class="cl-field">
+                                <label class="cl-label" for="assessorName">Assessor name</label>
+                                <input type="text" class="form-control" id="assessorName" autocomplete="name">
+                            </div>
+                            <div class="cl-field span-2">
+                                <label class="cl-label" for="notes">Notes <span class="text-faint" style="font-weight:400">(optional)</span></label>
+                                <input type="text" class="form-control" id="notes" placeholder="Context, observations, follow-up actions">
                             </div>
                         </div>
-                        <div id="thematicProgress">
-                            <!-- Thematic area progress will be shown here -->
+                    </section>
+
+                    <!-- Progress -->
+                    <div class="as-progress" id="progressStrip">
+                        <div class="row1">
+                            <div class="metric"><span class="k">Answered</span><span class="v"><span id="answeredCount">0</span><span class="text-faint" style="font-weight:500"> / <span id="totalCount">0</span></span></span></div>
+                            <div class="grow">
+                                <div class="cl-bar lg"><span id="answeredBar" style="width:0%"></span></div>
+                                <span class="cl-help" id="mandatoryLeft">Loading questions…</span>
+                            </div>
+                            <div class="metric" style="text-align:right">
+                                <span class="k">Running score</span>
+                                <span class="v" id="overallScore">—</span>
+                            </div>
+                            <div id="overallLevel"><span class="cl-pill nodot">Not scored</span></div>
+                        </div>
+                        <div class="area-nav" id="thematicProgress"></div>
+                    </div>
+
+                    <!-- Thematic areas -->
+                    <div id="thematicAreasAccordion" class="cl-stack lg">
+                        <section class="cl-card"><div class="cl-skel" style="height:20px;width:40%"></div><div class="cl-skel" style="height:56px"></div><div class="cl-skel" style="height:56px"></div></section>
+                    </div>
+
+                    <div class="as-actionbar">
+                        <div class="status" id="actionStatus"><i class="ti ti-info-circle"></i>Answer every critical and important item to submit.</div>
+                        <div class="cl-row-flex">
+                            <button type="button" class="cl-btn cl-btn-ghost" id="nextUnanswered"><i class="ti ti-circle-arrow-down"></i>Next unanswered</button>
+                            <button type="button" class="cl-btn cl-btn-primary cl-btn-lg" id="submitAssessment"><i class="ti ti-circle-check"></i>Submit assessment</button>
                         </div>
                     </div>
                 </div>
+
+                <!-- Result (shown after submit) -->
+                <div id="resultView" class="cl-stack lg" hidden></div>
             </div>
-        </div>
         </main>
     </div>
+</div>
 
-    <script src="event-logger.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="navigation.js"></script>
-    <script src="assessment.js"></script>
+<script src="event-logger.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="navigation.js"></script>
+<script src="assessment.js"></script>
 </body>
 </html>
-

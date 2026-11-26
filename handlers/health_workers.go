@@ -1614,6 +1614,13 @@ func GetHealthWorkerThematicAreaDetails(c *fiber.Ctx) error {
 		return naQuestions[i].DisplayOrder < naQuestions[j].DisplayOrder
 	})
 
+	// questions holds copies taken before responses were attached; refresh from the map.
+	for i := range questions {
+		if q, ok := questionMap[questions[i].ID]; ok {
+			questions[i] = *q
+		}
+	}
+
 	result := map[string]interface{}{
 		"thematicArea": map[string]interface{}{
 			"id":             taID,

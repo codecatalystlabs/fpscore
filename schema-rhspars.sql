@@ -23,8 +23,12 @@ CREATE TABLE IF NOT EXISTS rhspars_questions (
     question_text TEXT NOT NULL,
     score_weight INTEGER NOT NULL DEFAULT 1, -- Yes earns this many points (typically 1)
     display_order INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, -- FALSE = retired question: hidden from new visits, kept for past responses
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Existing databases created before is_active was introduced
+ALTER TABLE rhspars_questions ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- One supervision visit / assessment at a facility
 CREATE TABLE IF NOT EXISTS rhspars_assessments (
@@ -54,7 +58,7 @@ CREATE TABLE IF NOT EXISTS rhspars_assessments (
     grand_percentage DECIMAL(6,2) NOT NULL DEFAULT 0,
     total_possible_score INTEGER NOT NULL DEFAULT 0,
     achieved_score INTEGER NOT NULL DEFAULT 0,
-    performance_level VARCHAR(50) NOT NULL DEFAULT 'Not Acceptable',
+    performance_level VARCHAR(50) NOT NULL DEFAULT 'Below Acceptable', -- Good (80-100) | Average (51-79) | Below Acceptable (<=50)
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

@@ -3,1346 +3,891 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Facilities - Family Planning Score Tool</title>
+    <title>Facilities · Integrated RH Tools</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="moh-theme.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="clinical.css" rel="stylesheet">
+    <style>
+        .fac-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 24px; border-top: 1px solid var(--cl-line-2); }
+        .fac-pager .grp { display: flex; align-items: center; gap: 8px; }
+        .fac-pager .form-select { height: 34px; width: auto; }
+        .fac-path { font-size: 13px; color: var(--cl-faint); }
+        #facilitiesTableWrapper tbody tr { cursor: pointer; }
+        #facilitiesTableWrapper tbody tr.is-selected td { background: var(--cl-green-25); }
+        .move-card .cl-card-head .cl-step { align-items: flex-start; }
+        .move-grid { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); gap: 16px; align-items: stretch; }
+        .move-side { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--cl-line-2); border-radius: 10px; background: var(--cl-subtle); min-width: 0; }
+        .move-side .side-label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--cl-faint); }
+        .move-arrow { display: flex; align-items: center; justify-content: center; color: var(--cl-placeholder); font-size: 22px; }
+        select[multiple].form-select { height: auto; min-height: 180px; padding: 6px; background-image: none; }
+        select[multiple].form-select option { padding: 6px 8px; border-radius: 6px; }
+        .move-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        @media (max-width: 900px) {
+            .move-grid { grid-template-columns: minmax(0, 1fr); }
+            .move-arrow { transform: rotate(90deg); }
+        }
+    </style>
 </head>
-<body class="moh-body">
-    <header class="moh-topbar">
-        <a class="moh-brand" href="tools.html">
-            <div class="moh-brand-mark"><i class="bi bi-shield-check"></i></div>
-            <div class="moh-brand-text">
-                <div class="eyebrow">Integrated Tools</div>
-                <div class="title">Ministry of Health</div>
-            </div>
-        </a>
-        <div class="moh-topbar-actions">
-            <a class="moh-btn moh-btn-ghost" href="tools.html"><i class="bi bi-grid"></i> All tools</a>
-            <button type="button" class="moh-btn moh-btn-ghost" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
-        </div>
-    </header>
-    <div class="moh-layout">
-        <aside class="moh-sidebar">
-            <div class="nav-heading">Navigation</div>
-            <div id="navigationItems"></div>
-        </aside>
-        <main class="moh-main">
-            <div class="d-flex justify-content-between align-items-center mb-4">
-                    <div class="moh-hero mb-0 flex-grow-1 me-3">
-                        <h1 class="h5 mb-1" style="color:var(--moh-green-dark)">Facilities</h1>
-                        <p class="mb-0 small text-muted">Manage facilities and their administrative assignments.</p>
+<body class="cl">
+<div class="cl-app">
+    <header class="cl-topbar" data-shell="topbar"></header>
+    <div class="cl-frame">
+        <aside class="cl-sidebar" data-shell="sidebar"></aside>
+        <main class="cl-main">
+            <div class="cl-page">
+                <div class="cl-page-head">
+                    <div>
+                        <div class="cl-crumb">Administration / Facilities</div>
+                        <h1 class="cl-title">Facilities &amp; geography<span class="count" id="facilitiesTotalCount"></span></h1>
+                        <p class="cl-sub">Manage health facilities and move administrative units within the region → district → subcounty → facility hierarchy.</p>
                     </div>
-                    <button class="btn btn-primary" id="addFacilityBtn"><i class="bi bi-plus"></i> New Facility</button>
+                    <div class="cl-actions">
+                        <button class="cl-btn cl-btn-primary" id="addFacilityBtn"><i class="ti ti-plus"></i>New Facility</button>
+                    </div>
+                </div>
+
+                <div class="cl-stats">
+                    <div class="cl-stat"><div class="k"><i class="ti ti-map"></i>Regions</div><div class="v" id="statRegions">—</div></div>
+                    <div class="cl-stat"><div class="k"><i class="ti ti-building-hospital"></i>Facilities</div><div class="v" id="statFacilities">—</div><div class="d" id="statFacilitiesNote">Matching current filters</div></div>
+                    <div class="cl-stat"><div class="k"><i class="ti ti-key"></i>Your access</div><div class="v" style="font-size:20px" id="statAccess">—</div><div class="d" id="statAccessNote"></div></div>
                 </div>
 
                 <ul class="nav nav-tabs" id="facilityTabs" role="tablist">
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link active" id="facilities-tab" data-bs-toggle="tab" data-bs-target="#facilitiesTab" type="button" role="tab" aria-controls="facilitiesTab" aria-selected="true">
-                            Facilities
-                        </button>
+                        <button class="nav-link active" id="facilities-tab" data-bs-toggle="tab" data-bs-target="#facilitiesTab" type="button" role="tab" aria-controls="facilitiesTab" aria-selected="true"><i class="ti ti-building-hospital"></i>Facilities</button>
                     </li>
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="hierarchy-tab" data-bs-toggle="tab" data-bs-target="#hierarchyTab" type="button" role="tab" aria-controls="hierarchyTab" aria-selected="false">
-                            Hierarchy Operations
-                        </button>
+                        <button class="nav-link" id="hierarchy-tab" data-bs-toggle="tab" data-bs-target="#hierarchyTab" type="button" role="tab" aria-controls="hierarchyTab" aria-selected="false"><i class="ti ti-hierarchy-2"></i>Hierarchy operations</button>
                     </li>
                 </ul>
 
-                <div class="tab-content mt-3" id="facilityTabsContent">
+                <div class="tab-content" id="facilityTabsContent">
+                    <!-- Facilities list -->
                     <div class="tab-pane fade show active" id="facilitiesTab" role="tabpanel" aria-labelledby="facilities-tab">
-                        <div class="card mb-4 moh-card">
-                            <div class="card-header bg-white border-0 pt-3">
-                                <strong>Filters</strong>
+                        <section class="cl-card flush">
+                            <div class="cl-toolbar">
+                                <label class="cl-search"><i class="ti ti-search"></i><input type="search" id="filterSearch" placeholder="Search facility name" aria-label="Search facilities"></label>
+                                <select class="form-select" id="filterRegion" aria-label="Region"><option value="">All Regions</option></select>
+                                <select class="form-select" id="filterDistrict" aria-label="District" disabled><option value="">All Districts</option></select>
+                                <select class="form-select" id="filterSubcounty" aria-label="Subcounty" disabled><option value="">All Subcounties</option></select>
+                                <button class="cl-btn cl-btn-quiet cl-btn-sm" id="filterClearBtn" type="button"><i class="ti ti-x"></i>Clear</button>
+                                <span class="spacer"></span>
+                                <span class="cl-card-meta" id="facilitiesCount"></span>
                             </div>
-                            <div class="card-body">
-                                <div class="row g-3">
-                                    <div class="col-md-3">
-                                        <label class="form-label">Region</label>
-                                        <select class="form-select" id="filterRegion">
-                                            <option value="">All Regions</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">District</label>
-                                        <select class="form-select" id="filterDistrict" disabled>
-                                            <option value="">All Districts</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">Subcounty</label>
-                                        <select class="form-select" id="filterSubcounty" disabled>
-                                            <option value="">All Subcounties</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">Search</label>
-                                        <div class="input-group">
-                                            <input type="text" id="filterSearch" class="form-control" placeholder="Facility name">
-                                            <button class="btn btn-outline-secondary" id="filterClearBtn" title="Clear filters"><i class="bi bi-x"></i></button>
-                                        </div>
-                                    </div>
-                                </div>
+                            <div id="facilitiesTableWrapper" class="cl-table-wrap">
+                                <div class="cl-loading"><span class="cl-spinner"></span>Loading facilities…</div>
                             </div>
-                        </div>
-
-                        <div class="moh-card">
-                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                <div>
-                                    <h5 class="mb-0">Facilities list</h5>
-                                    <div class="text-muted small" id="facilitiesCount"></div>
-                                </div>
-                                <div class="d-flex align-items-center gap-2">
-                                    <label class="small text-muted mb-0">Per page</label>
-                                    <select class="form-select form-select-sm" id="facilitiesPageSize" style="width:auto">
+                            <div class="fac-pager" id="facilitiesPager">
+                                <div class="grp">
+                                    <label class="cl-card-meta mb-0" for="facilitiesPageSize">Rows per page</label>
+                                    <select class="form-select form-select-sm" id="facilitiesPageSize">
                                         <option value="25" selected>25</option>
                                         <option value="50">50</option>
                                         <option value="100">100</option>
                                     </select>
                                 </div>
-                            </div>
-                            <div id="facilitiesTableWrapper">
-                                <div class="text-center py-5">
-                                    <div class="spinner-border text-primary" role="status">
-                                        <span class="visually-hidden">Loading...</span>
-                                    </div>
+                                <div class="grp">
+                                    <span class="cl-card-meta" id="facilitiesPageLabel"></span>
+                                    <button type="button" class="cl-btn cl-btn-ghost cl-btn-sm" id="facilitiesPrevBtn" disabled><i class="ti ti-chevron-left"></i>Previous</button>
+                                    <button type="button" class="cl-btn cl-btn-ghost cl-btn-sm" id="facilitiesNextBtn" disabled>Next<i class="ti ti-chevron-right"></i></button>
                                 </div>
                             </div>
-                            <div class="d-flex justify-content-between align-items-center mt-3" id="facilitiesPager">
-                                <button type="button" class="btn btn-sm btn-outline-secondary" id="facilitiesPrevBtn" disabled>Previous</button>
-                                <span class="small" id="facilitiesPageLabel"></span>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" id="facilitiesNextBtn" disabled>Next</button>
-                            </div>
-                        </div>
-
-                        <div class="card mt-4">
-                            <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div>
-                                        <h5 class="card-title mb-0">Facility Assessments</h5>
-                                        <small class="text-muted" id="selectedFacilityTitle">Select a facility to view its assessments.</small>
-                                    </div>
-                                    <button class="btn btn-outline-secondary btn-sm d-none" id="clearSelectedFacilityBtn">
-                                        <i class="bi bi-x-circle"></i> Clear Selection
-                                    </button>
-                                </div>
-                                <div id="facilityAssessmentsWrapper" class="mt-3">
-                                    <p class="text-muted">No facility selected.</p>
-                                </div>
-                            </div>
-                        </div>
+                        </section>
+                        <p class="cl-note mt-2 mb-0"><i class="ti ti-hand-finger me-1"></i>Select a facility to see its location and assessment history.</p>
                     </div>
 
+                    <!-- Hierarchy operations -->
                     <div class="tab-pane fade" id="hierarchyTab" role="tabpanel" aria-labelledby="hierarchy-tab">
-                        <div class="card">
-                            <div class="card-body">
-                                <h5 class="card-title">Hierarchy Operations</h5>
-                                <p class="text-muted small">Move administrative units to new parents. Changes are applied immediately.</p>
-                                <div id="hierarchyMessage"></div>
-
-                                <section class="mb-5">
-                                    <h6 class="fw-bold">Move Districts to a New Region</h6>
-                                    <p class="text-muted small">Select one or more districts and choose the destination region.</p>
-                                    <div class="row g-3 align-items-end">
-                                        <div class="col-md-4">
-                                            <label class="form-label">Current Region</label>
-                                            <select class="form-select" id="hierarchyRegionDistrict">
-                                                <option value="">Select Region</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-5">
-                                            <label class="form-label">Districts</label>
-                                            <select class="form-select" id="hierarchyDistricts" multiple size="8" disabled>
-                                                <option value="">Select a region first</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">New Region</label>
-                                            <select class="form-select" id="hierarchyNewRegionDistrict">
-                                                <option value="">Select Region</option>
-                                            </select>
-                                        </div>
+                        <div class="cl-stack lg">
+                            <div class="alert alert-warning mb-0"><i class="ti ti-alert-triangle me-2"></i>Moves are applied immediately and change which users can see the affected units, health workers and assessments.</div>
+                            <div id="hierarchyMessage"></div>
+                            <div id="hierarchyNoAccess" class="cl-card" hidden>
+                                <div class="cl-row-flex">
+                                    <span class="cl-icon-tile amber"><i class="ti ti-lock"></i></span>
+                                    <div class="cl-stack" style="gap:4px">
+                                        <h2 class="cl-card-title">No hierarchy permissions</h2>
+                                        <p class="cl-card-sub">Moving units requires <code>admin.areas.manage</code> (facilities can also be moved with <code>hierarchy.facilities.manage</code>).</p>
                                     </div>
-                                    <div class="mt-3">
-                                        <button class="btn btn-primary" id="moveDistrictsBtn">Move Districts</button>
-                                    </div>
-                                </section>
-
-                                <hr class="my-4">
-
-                                <section class="mb-5">
-                                    <h6 class="fw-bold">Move Subcounties to a New District</h6>
-                                    <p class="text-muted small">Select subcounties and the target district.</p>
-                                    <div class="row g-3 align-items-end">
-                                        <div class="col-md-3">
-                                            <label class="form-label">Current Region</label>
-                                            <select class="form-select" id="hierarchyRegionSubcounty">
-                                                <option value="">Select Region</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Current District</label>
-                                            <select class="form-select" id="hierarchyDistrictSubcounty" disabled>
-                                                <option value="">Select District</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Subcounties</label>
-                                            <select class="form-select" id="hierarchySubcounties" multiple size="8" disabled>
-                                                <option value="">Select a district first</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">New Region</label>
-                                            <select class="form-select" id="hierarchyNewRegionSubcounty">
-                                                <option value="">Select Region</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3 mt-3">
-                                            <label class="form-label">New District</label>
-                                            <select class="form-select" id="hierarchyNewDistrictSubcounty" disabled>
-                                                <option value="">Select District</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <div class="mt-3">
-                                        <button class="btn btn-primary" id="moveSubcountiesBtn">Move Subcounties</button>
-                                    </div>
-                                </section>
-
-                                <hr class="my-4">
-
-                                <section>
-                                    <h6 class="fw-bold">Move Facilities to a New Subcounty</h6>
-                                    <p class="text-muted small">Select facilities and the target subcounty.</p>
-                                    <div class="row g-3 align-items-end">
-                                        <div class="col-md-3">
-                                            <label class="form-label">Current Region</label>
-                                            <select class="form-select" id="hierarchyRegionFacility">
-                                                <option value="">Select Region</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Current District</label>
-                                            <select class="form-select" id="hierarchyDistrictFacility" disabled>
-                                                <option value="">Select District</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Current Subcounty</label>
-                                            <select class="form-select" id="hierarchySubcountyFacility" disabled>
-                                                <option value="">Select Subcounty</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Facilities</label>
-                                            <select class="form-select" id="hierarchyFacilities" multiple size="8" disabled>
-                                                <option value="">Select a subcounty first</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3 mt-3">
-                                            <label class="form-label">New Region</label>
-                                            <select class="form-select" id="hierarchyNewRegionFacility">
-                                                <option value="">Select Region</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3 mt-3">
-                                            <label class="form-label">New District</label>
-                                            <select class="form-select" id="hierarchyNewDistrictFacility" disabled>
-                                                <option value="">Select District</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-3 mt-3">
-                                            <label class="form-label">New Subcounty</label>
-                                            <select class="form-select" id="hierarchyNewSubcountyFacility" disabled>
-                                                <option value="">Select Subcounty</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <div class="mt-3">
-                                        <button class="btn btn-primary" id="moveFacilitiesBtn">Move Facilities</button>
-                                    </div>
-                                </section>
+                                </div>
                             </div>
+
+                            <section class="cl-card move-card" id="moveDistrictsSection">
+                                <div class="cl-card-head">
+                                    <div class="cl-step"><span class="cl-step-n">1</span><div class="cl-stack" style="gap:2px"><h2 class="cl-card-title">Move districts to a new region</h2><p class="cl-card-sub">Pick a region, select one or more districts, then choose the destination region.</p></div></div>
+                                </div>
+                                <div class="move-grid">
+                                    <div class="move-side">
+                                        <span class="side-label">From</span>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyRegionDistrict">Current region</label>
+                                            <select class="form-select" id="hierarchyRegionDistrict"><option value="">Select Region</option></select></div>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyDistricts">Districts</label>
+                                            <select class="form-select" id="hierarchyDistricts" multiple size="8" disabled><option value="">Select a region first</option></select>
+                                            <p class="cl-help">Ctrl/Cmd-click to select several.</p></div>
+                                    </div>
+                                    <div class="move-arrow"><i class="ti ti-arrow-right"></i></div>
+                                    <div class="move-side">
+                                        <span class="side-label">To</span>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyNewRegionDistrict">New region</label>
+                                            <select class="form-select" id="hierarchyNewRegionDistrict"><option value="">Select Region</option></select></div>
+                                    </div>
+                                </div>
+                                <div class="move-foot">
+                                    <span class="cl-card-meta" data-sel-count="hierarchyDistricts">0 selected</span>
+                                    <button class="cl-btn cl-btn-primary" id="moveDistrictsBtn"><i class="ti ti-arrows-left-right"></i>Move districts</button>
+                                </div>
+                            </section>
+
+                            <section class="cl-card move-card" id="moveSubcountiesSection">
+                                <div class="cl-card-head">
+                                    <div class="cl-step"><span class="cl-step-n">2</span><div class="cl-stack" style="gap:2px"><h2 class="cl-card-title">Move subcounties to a new district</h2><p class="cl-card-sub">Select subcounties and the district they should belong to.</p></div></div>
+                                </div>
+                                <div class="move-grid">
+                                    <div class="move-side">
+                                        <span class="side-label">From</span>
+                                        <div class="cl-form-grid c2">
+                                            <div class="cl-field"><label class="cl-label" for="hierarchyRegionSubcounty">Current region</label>
+                                                <select class="form-select" id="hierarchyRegionSubcounty"><option value="">Select Region</option></select></div>
+                                            <div class="cl-field"><label class="cl-label" for="hierarchyDistrictSubcounty">Current district</label>
+                                                <select class="form-select" id="hierarchyDistrictSubcounty" disabled><option value="">Select District</option></select></div>
+                                        </div>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchySubcounties">Subcounties</label>
+                                            <select class="form-select" id="hierarchySubcounties" multiple size="8" disabled><option value="">Select a district first</option></select>
+                                            <p class="cl-help">Ctrl/Cmd-click to select several.</p></div>
+                                    </div>
+                                    <div class="move-arrow"><i class="ti ti-arrow-right"></i></div>
+                                    <div class="move-side">
+                                        <span class="side-label">To</span>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyNewRegionSubcounty">New region</label>
+                                            <select class="form-select" id="hierarchyNewRegionSubcounty"><option value="">Select Region</option></select></div>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyNewDistrictSubcounty">New district</label>
+                                            <select class="form-select" id="hierarchyNewDistrictSubcounty" disabled><option value="">Select District</option></select></div>
+                                    </div>
+                                </div>
+                                <div class="move-foot">
+                                    <span class="cl-card-meta" data-sel-count="hierarchySubcounties">0 selected</span>
+                                    <button class="cl-btn cl-btn-primary" id="moveSubcountiesBtn"><i class="ti ti-arrows-left-right"></i>Move subcounties</button>
+                                </div>
+                            </section>
+
+                            <section class="cl-card move-card" id="moveFacilitiesSection">
+                                <div class="cl-card-head">
+                                    <div class="cl-step"><span class="cl-step-n">3</span><div class="cl-stack" style="gap:2px"><h2 class="cl-card-title">Move facilities to a new subcounty</h2><p class="cl-card-sub">Health workers stay attached to their facility and move with it.</p></div></div>
+                                </div>
+                                <div class="move-grid">
+                                    <div class="move-side">
+                                        <span class="side-label">From</span>
+                                        <div class="cl-form-grid c3">
+                                            <div class="cl-field"><label class="cl-label" for="hierarchyRegionFacility">Region</label>
+                                                <select class="form-select" id="hierarchyRegionFacility"><option value="">Select Region</option></select></div>
+                                            <div class="cl-field"><label class="cl-label" for="hierarchyDistrictFacility">District</label>
+                                                <select class="form-select" id="hierarchyDistrictFacility" disabled><option value="">Select District</option></select></div>
+                                            <div class="cl-field"><label class="cl-label" for="hierarchySubcountyFacility">Subcounty</label>
+                                                <select class="form-select" id="hierarchySubcountyFacility" disabled><option value="">Select Subcounty</option></select></div>
+                                        </div>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyFacilities">Facilities</label>
+                                            <select class="form-select" id="hierarchyFacilities" multiple size="8" disabled><option value="">Select a subcounty first</option></select>
+                                            <p class="cl-help">Ctrl/Cmd-click to select several.</p></div>
+                                    </div>
+                                    <div class="move-arrow"><i class="ti ti-arrow-right"></i></div>
+                                    <div class="move-side">
+                                        <span class="side-label">To</span>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyNewRegionFacility">New region</label>
+                                            <select class="form-select" id="hierarchyNewRegionFacility"><option value="">Select Region</option></select></div>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyNewDistrictFacility">New district</label>
+                                            <select class="form-select" id="hierarchyNewDistrictFacility" disabled><option value="">Select District</option></select></div>
+                                        <div class="cl-field"><label class="cl-label" for="hierarchyNewSubcountyFacility">New subcounty</label>
+                                            <select class="form-select" id="hierarchyNewSubcountyFacility" disabled><option value="">Select Subcounty</option></select></div>
+                                    </div>
+                                </div>
+                                <div class="move-foot">
+                                    <span class="cl-card-meta" data-sel-count="hierarchyFacilities">0 selected</span>
+                                    <button class="cl-btn cl-btn-primary" id="moveFacilitiesBtn"><i class="ti ti-arrows-left-right"></i>Move facilities</button>
+                                </div>
+                            </section>
                         </div>
                     </div>
                 </div>
+            </div>
         </main>
     </div>
+</div>
 
-    <!-- Facility Modal -->
-    <div class="modal fade" id="facilityModal" tabindex="-1">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
+<!-- Facility Modal -->
+<div class="modal fade" id="facilityModal" tabindex="-1" aria-labelledby="facilityModalTitle">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <div class="cl-crumb">Administration / Facilities</div>
                     <h5 class="modal-title" id="facilityModalTitle">New Facility</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body">
-                    <form id="facilityForm">
-                        <input type="hidden" id="facilityId">
-                        <div class="mb-3">
-                            <label class="form-label">Region</label>
-                            <select class="form-select" id="formRegion" required>
-                                <option value="">Select Region</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">District</label>
-                            <select class="form-select" id="formDistrict" required disabled>
-                                <option value="">Select District</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Subcounty</label>
-                            <select class="form-select" id="formSubcounty" required disabled>
-                                <option value="">Select Subcounty</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Facility Name</label>
-                            <input type="text" class="form-control" id="formName" required placeholder="Enter facility name">
-                        </div>
-                    </form>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" id="saveFacilityBtn">Save</button>
-                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="facilityForm" class="cl-stack lg" onsubmit="event.preventDefault(); saveFacility();">
+                    <input type="hidden" id="facilityId">
+                    <div class="cl-field">
+                        <label class="cl-label" for="formName">Facility name <span class="req">*</span></label>
+                        <input type="text" class="form-control" id="formName" required placeholder="Enter facility name">
+                    </div>
+                    <div class="cl-field">
+                        <label class="cl-label" for="formRegion">Region <span class="req">*</span></label>
+                        <select class="form-select" id="formRegion" required><option value="">Select Region</option></select>
+                    </div>
+                    <div class="cl-field">
+                        <label class="cl-label" for="formDistrict">District <span class="req">*</span></label>
+                        <select class="form-select" id="formDistrict" required disabled><option value="">Select District</option></select>
+                    </div>
+                    <div class="cl-field">
+                        <label class="cl-label" for="formSubcounty">Subcounty <span class="req">*</span></label>
+                        <select class="form-select" id="formSubcounty" required disabled><option value="">Select Subcounty</option></select>
+                        <p class="cl-help">The facility is filed under this subcounty.</p>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="cl-btn cl-btn-ghost" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="cl-btn cl-btn-primary" id="saveFacilityBtn">Save facility</button>
             </div>
         </div>
     </div>
+</div>
 
-    <script src="event-logger.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script>document.body.setAttribute('data-nav-tool', sessionStorage.getItem('active_tool') || 'proficiency');</script>
-    <script src="navigation.js"></script>
-    <script>
-        const API_BASE = '/api';
-        let canManageFacilities = false;
-        let facilityModal;
-        let facilitiesCache = [];
-        let selectedFacility = null;
-        let facilitiesPage = 1;
-        let facilitiesTotalPages = 1;
-        let facilitiesTotal = 0;
+<script src="event-logger.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="navigation.js"></script>
+<script>
+    const API_BASE = '/api';
+    let canManageFacilities = false;
+    let canManageAreas = false;
+    let canMoveFacilities = false;
+    let facilityModal;
+    let facilitiesCache = [];
+    let selectedFacility = null;
+    let facilitiesPage = 1;
+    let facilitiesTotalPages = 1;
+    let facilitiesTotal = 0;
+    let regionsCache = null;
 
-        document.addEventListener('DOMContentLoaded', async () => {
-            if (!localStorage.getItem('token')) {
-                window.location.href = '/';
+    document.addEventListener('DOMContentLoaded', async () => {
+        if (!localStorage.getItem('token')) { window.location.href = '/'; return; }
+        facilityModal = new bootstrap.Modal(document.getElementById('facilityModal'));
+
+        await loadPermissions();
+        await loadFilterRegions();
+        await loadFormRegions();
+        await loadFacilities();
+
+        setupFilterHandlers();
+        setupFormHandlers();
+        await loadHierarchyRegions();
+        setupHierarchyHandlers();
+    });
+
+    // ------------------------------------------------------------ shared helpers
+    async function getJSON(url) {
+        const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('token') } });
+        if (res.status === 401) { logout(); throw new Error('Session expired'); }
+        if (!res.ok) {
+            const err = new Error(`Request failed (${res.status})`);
+            err.status = res.status;
+            throw err;
+        }
+        return res.json();
+    }
+
+    async function getRegions() {
+        if (!regionsCache) {
+            regionsCache = getJSON(`${API_BASE}/regions`).then(list => {
+                const seen = new Set();
+                return (Array.isArray(list) ? list : []).filter(r => !seen.has(r.id) && seen.add(r.id));
+            }).catch(e => { regionsCache = null; throw e; });
+        }
+        return regionsCache;
+    }
+
+    function fillSelect(selectEl, items, defaultLabel) {
+        selectEl.innerHTML = `<option value="">${CL.esc(defaultLabel)}</option>` +
+            items.map(x => `<option value="${x.id}">${CL.esc(x.name)}</option>`).join('');
+    }
+
+    function resetSelect(selectEl, defaultLabel, disable) {
+        if (!selectEl) return;
+        selectEl.innerHTML = `<option value="">${CL.esc(defaultLabel)}</option>`;
+        selectEl.disabled = disable;
+    }
+
+    function resetMultiSelect(selectEl, placeholder) {
+        if (!selectEl) return;
+        selectEl.innerHTML = placeholder ? `<option value="" disabled>${CL.esc(placeholder)}</option>` : '';
+        selectEl.disabled = true;
+        updateSelCount(selectEl);
+    }
+
+    async function populateDistricts(regionId, selectEl, defaultLabel) {
+        if (!selectEl) return;
+        try { fillSelect(selectEl, await getJSON(`${API_BASE}/districts/${regionId}`), defaultLabel); }
+        catch (e) { selectEl.innerHTML = '<option value="">Failed to load districts</option>'; }
+    }
+
+    async function populateSubcounties(districtId, selectEl, defaultLabel) {
+        if (!selectEl) return;
+        try { fillSelect(selectEl, await getJSON(`${API_BASE}/subcounties/${districtId}`), defaultLabel); }
+        catch (e) { selectEl.innerHTML = '<option value="">Failed to load subcounties</option>'; }
+    }
+
+    // ------------------------------------------------------------ permissions
+    async function loadPermissions() {
+        const addBtn = document.getElementById('addFacilityBtn');
+        try {
+            const permissions = await getJSON(`${API_BASE}/users/me/permissions`);
+            const has = code => permissions.some(p => p.code === code);
+            canManageFacilities = has('facilities.manage');
+            canManageAreas = has('admin.areas.manage');
+            canMoveFacilities = canManageAreas || has('hierarchy.facilities.manage');
+        } catch (error) {
+            canManageFacilities = canManageAreas = canMoveFacilities = false;
+        }
+        if (!canManageFacilities) addBtn.classList.add('d-none');
+        addBtn.addEventListener('click', openCreateModal);
+
+        document.getElementById('moveDistrictsSection').hidden = !canManageAreas;
+        document.getElementById('moveSubcountiesSection').hidden = !canManageAreas;
+        document.getElementById('moveFacilitiesSection').hidden = !canMoveFacilities;
+        document.getElementById('hierarchyNoAccess').hidden = canManageAreas || canMoveFacilities;
+        if (!canManageAreas && canMoveFacilities) {
+            document.querySelector('#moveFacilitiesSection .cl-step-n').textContent = '1';
+        }
+
+        const manage = canManageFacilities || canManageAreas || canMoveFacilities;
+        document.getElementById('statAccess').textContent = manage ? 'Can manage' : 'View only';
+        document.getElementById('statAccessNote').textContent = [
+            canManageFacilities && 'facilities', canManageAreas && 'admin areas', (!canManageAreas && canMoveFacilities) && 'facility moves'
+        ].filter(Boolean).join(' · ') || 'No edit permissions';
+    }
+
+    // ------------------------------------------------------------ facility detail (drawer)
+    function selectFacility(facility) {
+        if (!facility) return;
+        selectedFacility = facility;
+        updateSelectedFacilityUI();
+        openFacilityDrawer(facility);
+    }
+
+    function updateSelectedFacilityUI() {
+        document.querySelectorAll('#facilitiesTableWrapper tbody tr').forEach(row => {
+            row.classList.toggle('is-selected', !!selectedFacility && parseInt(row.dataset.id, 10) === selectedFacility.id);
+        });
+    }
+
+    function openFacilityDrawer(fac) {
+        const actions = canManageFacilities
+            ? `<button class="cl-btn cl-btn-ghost" data-act="delete"><i class="ti ti-trash"></i>Delete</button><button class="cl-btn cl-btn-outline" data-act="edit"><i class="ti ti-pencil"></i>Edit</button>`
+            : '';
+        const drawer = CL.drawer({
+            eyebrow: 'Facility',
+            title: fac.name,
+            wide: true,
+            head: `<dl class="cl-kv mb-0">
+                    <dt>Region</dt><dd>${CL.esc(fac.regionName || '—')}</dd>
+                    <dt>District</dt><dd>${CL.esc(fac.districtName || '—')}</dd>
+                    <dt>Subcounty</dt><dd>${CL.esc(fac.subcountyName || '—')}</dd>
+                    <dt>Created</dt><dd>${CL.fmtDate(fac.createdAt)}</dd>
+                   </dl>`,
+            body: `<div id="facilityAssessmentsWrapper">${CL.loading('Loading assessments…')}</div>`,
+            foot: actions + '<button class="cl-btn cl-btn-ghost" data-close>Close</button>'
+        });
+        drawer.querySelector('[data-act="edit"]')?.addEventListener('click', () => { CL.closeDrawer(); openEditModal(fac.id, facilitiesCache); });
+        drawer.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteFacility(fac.id));
+        loadFacilityAssessments(fac.id, fac.name);
+    }
+
+    let isLoadingFacilityAssessments = false;
+    async function loadFacilityAssessments(facilityId, facilityName) {
+        if (isLoadingFacilityAssessments) return;
+        const wrapper = document.getElementById('facilityAssessmentsWrapper');
+        if (!wrapper) return;
+        isLoadingFacilityAssessments = true;
+        try {
+            const assessments = await getJSON(`${API_BASE}/assessments?${new URLSearchParams({ facilityId })}`);
+            const box = document.getElementById('facilityAssessmentsWrapper');
+            if (!box) return; // drawer closed
+            const seen = new Set();
+            const list = (Array.isArray(assessments) ? assessments : []).filter(a => !seen.has(a.id) && seen.add(a.id));
+            if (!list.length) {
+                box.innerHTML = CL.empty('No assessments yet', `No proficiency assessments have been recorded at ${facilityName}.`, 'ti-clipboard');
                 return;
             }
+            const pctOf = a => parseFloat(a.percentage !== undefined ? a.percentage : (a.percentageScore || 0)) || 0;
+            const avg = list.reduce((s, a) => s + pctOf(a), 0) / list.length;
+            const count = lvl => list.filter(a => (a.performanceLevel || a.performance_level) === lvl).length;
+            box.innerHTML = `
+                <div class="cl-section-label">Summary</div>
+                <div class="cl-grid g3" style="gap:10px;margin-bottom:8px">
+                    <div class="cl-stat" style="padding:12px 14px"><div class="k">Assessments</div><div class="v" style="font-size:22px">${list.length}</div></div>
+                    <div class="cl-stat" style="padding:12px 14px"><div class="k">Average score</div><div class="v tone-${CL.tone(avg).key}" style="font-size:22px">${CL.fmtPct(avg)}</div></div>
+                    <div class="cl-stat" style="padding:12px 14px"><div class="k">Proficient</div><div class="v" style="font-size:22px">${count('Proficient')}<span class="text-faint" style="font-size:14px;font-weight:500"> / ${list.length}</span></div></div>
+                </div>
+                <div class="cl-section-label">All assessments</div>
+                ${list.map(a => {
+                    const pct = pctOf(a);
+                    const level = a.performanceLevel || a.performance_level || CL.tone(pct).label;
+                    return `
+                    <a class="cl-q" href="view-assessment.html?id=${encodeURIComponent(a.id)}" style="color:inherit;text-decoration:none">
+                        <div style="min-width:0;flex:1">
+                            <div class="cl-q-text">${CL.esc(a.assessmentType || a.assessment_type || 'Assessment')}</div>
+                            <div class="cl-q-meta">${a.healthWorkerName ? `<span><i class="ti ti-user me-1"></i>${CL.esc(a.healthWorkerName)}</span>` : ''}<span>${CL.fmtDateTime(a.createdAt || a.created_at)}</span></div>
+                            <div style="margin-top:8px;max-width:320px">${CL.scoreBar(pct, { size: 'sm' })}</div>
+                        </div>
+                        ${CL.levelPill(level)}
+                    </a>`;
+                }).join('')}`;
+        } catch (error) {
+            const box = document.getElementById('facilityAssessmentsWrapper');
+            if (!box) return;
+            box.innerHTML = error.status === 403
+                ? '<div class="alert alert-warning mt-3">You do not have permission to view assessments for this facility.</div>'
+                : `<div class="alert alert-danger mt-3">Error loading assessments: ${CL.esc(error.message)}</div>`;
+        } finally {
+            isLoadingFacilityAssessments = false;
+        }
+    }
 
-            facilityModal = new bootstrap.Modal(document.getElementById('facilityModal'));
+    // ------------------------------------------------------------ filters & list
+    async function loadFilterRegions() {
+        const regionSelect = document.getElementById('filterRegion');
+        try {
+            const regions = await getRegions();
+            fillSelect(regionSelect, regions, 'All Regions');
+            document.getElementById('statRegions').textContent = regions.length.toLocaleString();
+        } catch (error) {
+            regionSelect.innerHTML = '<option value="">Failed to load regions</option>';
+        }
+    }
 
-            await loadPermissions();
-            await loadFilterRegions();
-            await loadFormRegions();
-            await loadFacilities();
+    async function loadFormRegions() {
+        const regionSelect = document.getElementById('formRegion');
+        try { fillSelect(regionSelect, await getRegions(), 'Select Region'); }
+        catch (error) { regionSelect.innerHTML = '<option value="">Failed to load regions</option>'; }
+    }
 
-            setupFilterHandlers();
-            setupFormHandlers();
-            await loadHierarchyRegions();
-            setupHierarchyHandlers();
+    function setupFilterHandlers() {
+        const regionSelect = document.getElementById('filterRegion');
+        const districtSelect = document.getElementById('filterDistrict');
+        const subcountySelect = document.getElementById('filterSubcounty');
+        const searchInput = document.getElementById('filterSearch');
 
-            const clearSelectedBtn = document.getElementById('clearSelectedFacilityBtn');
-            if (clearSelectedBtn) {
-                clearSelectedBtn.addEventListener('click', () => {
-                    selectedFacility = null;
-                    updateSelectedFacilityUI();
-                    const assessmentsWrapper = document.getElementById('facilityAssessmentsWrapper');
-                    if (assessmentsWrapper) {
-                        assessmentsWrapper.innerHTML = '<p class="text-muted">No facility selected.</p>';
-                    }
-                });
+        regionSelect.addEventListener('change', async function () {
+            resetSelect(districtSelect, 'All Districts', true);
+            resetSelect(subcountySelect, 'All Subcounties', true);
+            if (this.value) {
+                await populateDistricts(this.value, districtSelect, 'All Districts');
+                districtSelect.disabled = false;
             }
+            await loadFacilities(true);
+        });
+        districtSelect.addEventListener('change', async function () {
+            resetSelect(subcountySelect, 'All Subcounties', true);
+            if (this.value) {
+                await populateSubcounties(this.value, subcountySelect, 'All Subcounties');
+                subcountySelect.disabled = false;
+            }
+            await loadFacilities(true);
+        });
+        subcountySelect.addEventListener('change', () => loadFacilities(true));
+
+        let searchTimeout;
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => loadFacilities(true), 400);
         });
 
-        function getAuthHeaders(contentType = 'application/json') {
-            const headers = {};
-            const token = localStorage.getItem('token');
-            if (token) {
-                headers['Authorization'] = `Bearer ${token}`;
-            }
-            if (contentType) {
-                headers['Content-Type'] = contentType;
-            }
-            return headers;
-        }
+        document.getElementById('filterClearBtn').addEventListener('click', () => {
+            regionSelect.value = '';
+            resetSelect(districtSelect, 'All Districts', true);
+            resetSelect(subcountySelect, 'All Subcounties', true);
+            searchInput.value = '';
+            loadFacilities(true);
+        });
 
-        async function loadPermissions() {
-            try {
-                const response = await fetch(`${API_BASE}/users/me/permissions`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load permissions');
-                const permissions = await response.json();
-                canManageFacilities = permissions.some(p => p.code === 'facilities.manage');
+        document.getElementById('facilitiesPageSize').addEventListener('change', () => loadFacilities(true));
+        document.getElementById('facilitiesPrevBtn').addEventListener('click', () => {
+            if (facilitiesPage > 1) { facilitiesPage--; loadFacilities(false); }
+        });
+        document.getElementById('facilitiesNextBtn').addEventListener('click', () => {
+            if (facilitiesPage < facilitiesTotalPages) { facilitiesPage++; loadFacilities(false); }
+        });
+    }
 
-                const addBtn = document.getElementById('addFacilityBtn');
-                if (!canManageFacilities && addBtn) {
-                    addBtn.classList.add('d-none');
-                }
-                if (addBtn) {
-                    addBtn.addEventListener('click', openCreateModal);
-                }
-            } catch (error) {
-                console.error('Error loading permissions:', error);
-                canManageFacilities = false;
-            }
-        }
+    function hasActiveFilters() {
+        return ['filterRegion', 'filterDistrict', 'filterSubcounty'].some(id => document.getElementById(id).value) ||
+            document.getElementById('filterSearch').value.trim() !== '';
+    }
 
-        function selectFacility(facility) {
-            if (!facility) return;
-            selectedFacility = facility;
-            updateSelectedFacilityUI();
-            loadFacilityAssessments(facility.id, facility.name);
-        }
+    async function loadFacilities(resetPage) {
+        if (resetPage) facilitiesPage = 1;
+        const wrapper = document.getElementById('facilitiesTableWrapper');
+        const countEl = document.getElementById('facilitiesCount');
+        wrapper.innerHTML = CL.loading('Loading facilities…');
+        countEl.textContent = '';
 
-        function updateSelectedFacilityUI() {
-            const title = document.getElementById('selectedFacilityTitle');
-            const clearBtn = document.getElementById('clearSelectedFacilityBtn');
-            const rows = document.querySelectorAll('#facilitiesTableWrapper tbody tr');
+        const params = new URLSearchParams();
+        const regionId = document.getElementById('filterRegion').value;
+        const districtId = document.getElementById('filterDistrict').value;
+        const subcountyId = document.getElementById('filterSubcounty').value;
+        const search = document.getElementById('filterSearch').value.trim();
+        const pageSize = parseInt(document.getElementById('facilitiesPageSize').value || '25', 10);
+        if (regionId) params.append('regionId', regionId);
+        if (districtId) params.append('districtId', districtId);
+        if (subcountyId) params.append('subcountyId', subcountyId);
+        if (search) params.append('search', search);
+        params.append('page', String(facilitiesPage));
+        params.append('pageSize', String(pageSize));
 
-            rows.forEach(row => {
-                if (!selectedFacility) {
-                    row.classList.remove('table-active');
-                    return;
-                }
-                const rowId = parseInt(row.dataset.id, 10);
-                row.classList.toggle('table-active', rowId === selectedFacility.id);
-            });
+        try {
+            const payload = await getJSON(`${API_BASE}/facilities?${params.toString()}`);
+            const facilities = Array.isArray(payload) ? payload : (payload.items || []);
+            facilitiesTotal = Array.isArray(payload) ? facilities.length : (payload.total || 0);
+            facilitiesTotalPages = Array.isArray(payload) ? 1 : Math.max(1, payload.totalPages || 1);
+            if (payload.page) facilitiesPage = payload.page;
+            facilitiesCache = facilities;
+            if (selectedFacility) selectedFacility = facilitiesCache.find(f => f.id === selectedFacility.id) || null;
 
-            if (selectedFacility) {
-                if (title) title.textContent = `${selectedFacility.name} - Assessments`;
-                if (clearBtn) clearBtn.classList.remove('d-none');
-            } else {
-                if (title) title.textContent = 'Select a facility to view its assessments.';
-                if (clearBtn) clearBtn.classList.add('d-none');
-            }
-        }
+            document.getElementById('statFacilities').textContent = facilitiesTotal.toLocaleString();
+            document.getElementById('statFacilitiesNote').textContent = hasActiveFilters() ? 'Matching current filters' : 'Within your areas';
+            if (!hasActiveFilters()) document.getElementById('facilitiesTotalCount').textContent = facilitiesTotal.toLocaleString();
 
-        let isLoadingFacilityAssessments = false;
-        async function loadFacilityAssessments(facilityId, facilityName) {
-            // Prevent concurrent calls
-            if (isLoadingFacilityAssessments) {
-                return;
-            }
-            
-            const wrapper = document.getElementById('facilityAssessmentsWrapper');
-            if (!wrapper) return;
-
-            isLoadingFacilityAssessments = true;
-            wrapper.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></div>';
-
-            try {
-                const params = new URLSearchParams({ facilityId });
-                const response = await fetch(`${API_BASE}/assessments?${params.toString()}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) {
-                    if (response.status === 403) {
-                        wrapper.innerHTML = '<div class="alert alert-warning">You do not have permission to view assessments for this facility.</div>';
-                        return;
-                    }
-                    throw new Error(`Failed to load assessments (${response.status})`);
-                }
-
-                const assessments = await response.json();
-                if (!Array.isArray(assessments) || assessments.length === 0) {
-                    wrapper.innerHTML = `<p class="text-muted">No assessments found for ${facilityName}.</p>`;
-                    return;
-                }
-
-                // Deduplicate assessments by id
-                const seenIds = new Set();
-                const uniqueAssessments = assessments.filter(a => {
-                    if (seenIds.has(a.id)) {
-                        return false;
-                    }
-                    seenIds.add(a.id);
-                    return true;
-                });
-
-                const rows = uniqueAssessments.map(a => {
-                    const percentage = a.percentage !== undefined
-                        ? parseFloat(a.percentage).toFixed(1)
-                        : (a.percentageScore !== undefined ? parseFloat(a.percentageScore).toFixed(1) : '0.0');
-                    const createdAt = a.createdAt || a.created_at || '';
-                    const dateDisplay = createdAt ? new Date(createdAt).toLocaleString() : 'N/A';
-                    const level = a.performanceLevel || a.performance_level || 'N/A';
-                    const badgeClass = level === 'Proficient' ? 'bg-success' : level === 'Competent' ? 'bg-warning' : 'bg-danger';
-
-                    return `
-                        <tr>
-                            <td>${dateDisplay}</td>
-                            <td>${a.assessmentType || a.assessment_type || 'N/A'}</td>
-                            <td><strong>${percentage}%</strong></td>
-                            <td><span class="badge ${badgeClass}">${level}</span></td>
-                        </tr>
-                    `;
-                }).join('');
-
+            if (facilities.length) {
                 wrapper.innerHTML = `
-                    <div class="table-responsive">
-                        <table class="table table-sm table-hover align-middle">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Assessment Type</th>
-                                    <th>Score</th>
-                                    <th>Level</th>
-                                </tr>
-                            </thead>
-                            <tbody>${rows}</tbody>
-                        </table>
-                    </div>`;
-            } catch (error) {
-                console.error('Failed to load facility assessments:', error);
-                wrapper.innerHTML = `<div class="alert alert-danger">Error loading assessments: ${error.message}</div>`;
-            } finally {
-                isLoadingFacilityAssessments = false;
-            }
-        }
-
-        let isLoadingFilterRegions = false;
-        async function loadFilterRegions() {
-            // Prevent concurrent calls
-            if (isLoadingFilterRegions) {
-                return;
-            }
-            
-            const regionSelect = document.getElementById('filterRegion');
-            if (!regionSelect) return;
-            
-            isLoadingFilterRegions = true;
-            try {
-                const response = await fetch(`${API_BASE}/regions`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load regions');
-                const regions = await response.json();
-                
-                // Deduplicate regions by id
-                const seenIds = new Set();
-                const uniqueRegions = regions.filter(region => {
-                    if (seenIds.has(region.id)) {
-                        return false;
-                    }
-                    seenIds.add(region.id);
-                    return true;
+                    <table class="cl-table">
+                        <thead><tr><th>Facility</th><th>Region</th><th>District</th><th>Subcounty</th><th>Created</th>${canManageFacilities ? '<th style="text-align:right">Actions</th>' : '<th></th>'}</tr></thead>
+                        <tbody></tbody>
+                    </table>`;
+                const tbody = wrapper.querySelector('tbody');
+                facilities.forEach(fac => {
+                    const tr = document.createElement('tr');
+                    tr.dataset.id = fac.id;
+                    tr.innerHTML = `
+                        <td><div class="cl-cell-main"><span class="cl-icon-tile sm"><i class="ti ti-building-hospital"></i></span><span class="t">${CL.esc(fac.name)}</span></div></td>
+                        <td class="muted">${CL.esc(fac.regionName || '')}</td>
+                        <td class="muted">${CL.esc(fac.districtName || '')}</td>
+                        <td class="muted">${CL.esc(fac.subcountyName || '')}</td>
+                        <td class="muted" style="white-space:nowrap">${fac.createdAt ? CL.fmtDate(fac.createdAt) : ''}</td>
+                        ${canManageFacilities ? `
+                        <td><div style="display:flex;justify-content:flex-end;gap:4px">
+                            <button class="cl-icon-btn" data-action="edit" data-id="${fac.id}" title="Edit facility" aria-label="Edit ${CL.esc(fac.name)}"><i class="ti ti-pencil"></i></button>
+                            <button class="cl-icon-btn danger" data-action="delete" data-id="${fac.id}" title="Delete facility" aria-label="Delete ${CL.esc(fac.name)}"><i class="ti ti-trash"></i></button>
+                        </div></td>` : '<td style="text-align:right;color:var(--cl-placeholder)"><i class="ti ti-chevron-right"></i></td>'}`;
+                    tr.addEventListener('click', (event) => {
+                        if (event.target.closest('button')) return;
+                        selectFacility(fac);
+                    });
+                    tbody.appendChild(tr);
                 });
-                
-                regionSelect.innerHTML = '<option value="">All Regions</option>';
-                uniqueRegions.forEach(region => {
-                    const opt = document.createElement('option');
-                    opt.value = region.id;
-                    opt.textContent = region.name;
-                    regionSelect.appendChild(opt);
-                });
-            } catch (error) {
-                console.error('Error loading regions:', error);
-                regionSelect.innerHTML = '<option value="">Failed to load regions</option>';
-            } finally {
-                isLoadingFilterRegions = false;
-            }
-        }
-
-        let isLoadingFormRegions = false;
-        async function loadFormRegions() {
-            // Prevent concurrent calls
-            if (isLoadingFormRegions) {
-                return;
-            }
-            
-            const regionSelect = document.getElementById('formRegion');
-            if (!regionSelect) return;
-            
-            isLoadingFormRegions = true;
-            try {
-                const response = await fetch(`${API_BASE}/regions`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load regions');
-                const regions = await response.json();
-                
-                // Deduplicate regions by id
-                const seenIds = new Set();
-                const uniqueRegions = regions.filter(region => {
-                    if (seenIds.has(region.id)) {
-                        return false;
-                    }
-                    seenIds.add(region.id);
-                    return true;
-                });
-                
-                regionSelect.innerHTML = '<option value="">Select Region</option>';
-                uniqueRegions.forEach(region => {
-                    const opt = document.createElement('option');
-                    opt.value = region.id;
-                    opt.textContent = region.name;
-                    regionSelect.appendChild(opt);
-                });
-            } catch (error) {
-                console.error('Error loading regions:', error);
-                regionSelect.innerHTML = '<option value="">Failed to load regions</option>';
-            } finally {
-                isLoadingFormRegions = false;
-            }
-        }
-
-        function setupFilterHandlers() {
-            const regionSelect = document.getElementById('filterRegion');
-            const districtSelect = document.getElementById('filterDistrict');
-            const subcountySelect = document.getElementById('filterSubcounty');
-            const searchInput = document.getElementById('filterSearch');
-            const clearBtn = document.getElementById('filterClearBtn');
-
-            if (regionSelect) {
-                regionSelect.addEventListener('change', async function () {
-                    const regionId = this.value;
-                    resetSelect(districtSelect, 'All Districts', true);
-                    resetSelect(subcountySelect, 'All Subcounties', true);
-                    if (regionId) {
-                        await populateDistricts(regionId, districtSelect, 'All Districts');
-                        districtSelect.disabled = false;
-                    }
-                    await loadFacilities(true);
-                });
-            }
-
-            if (districtSelect) {
-                districtSelect.addEventListener('change', async function () {
-                    const districtId = this.value;
-                    resetSelect(subcountySelect, 'All Subcounties', true);
-                    if (districtId) {
-                        await populateSubcounties(districtId, subcountySelect, 'All Subcounties');
-                        subcountySelect.disabled = false;
-                    }
-                    await loadFacilities(true);
-                });
-            }
-
-            if (subcountySelect) {
-                subcountySelect.addEventListener('change', () => loadFacilities(true));
-            }
-
-            if (searchInput) {
-                let searchTimeout;
-                searchInput.addEventListener('input', () => {
-                    clearTimeout(searchTimeout);
-                    searchTimeout = setTimeout(() => loadFacilities(true), 400);
-                });
-            }
-
-            if (clearBtn) {
-                clearBtn.addEventListener('click', () => {
-                    if (regionSelect) regionSelect.value = '';
-                    resetSelect(districtSelect, 'All Districts', true);
-                    resetSelect(subcountySelect, 'All Subcounties', true);
-                    if (searchInput) searchInput.value = '';
-                    loadFacilities(true);
-                });
-            }
-
-            const pageSizeEl = document.getElementById('facilitiesPageSize');
-            if (pageSizeEl) {
-                pageSizeEl.addEventListener('change', () => loadFacilities(true));
-            }
-            document.getElementById('facilitiesPrevBtn')?.addEventListener('click', () => {
-                if (facilitiesPage > 1) {
-                    facilitiesPage--;
-                    loadFacilities(false);
+                if (canManageFacilities) {
+                    tbody.querySelectorAll('button[data-action="edit"]').forEach(btn => btn.addEventListener('click', (ev) => {
+                        ev.stopPropagation();
+                        openEditModal(btn.dataset.id, facilitiesCache);
+                    }));
+                    tbody.querySelectorAll('button[data-action="delete"]').forEach(btn => btn.addEventListener('click', (ev) => {
+                        ev.stopPropagation();
+                        deleteFacility(btn.dataset.id);
+                    }));
                 }
-            });
-            document.getElementById('facilitiesNextBtn')?.addEventListener('click', () => {
-                if (facilitiesPage < facilitiesTotalPages) {
-                    facilitiesPage++;
-                    loadFacilities(false);
-                }
-            });
-        }
-
-        function setupFormHandlers() {
-            const regionSelect = document.getElementById('formRegion');
-            const districtSelect = document.getElementById('formDistrict');
-            const subcountySelect = document.getElementById('formSubcounty');
-            const saveBtn = document.getElementById('saveFacilityBtn');
-
-            if (regionSelect) {
-                regionSelect.addEventListener('change', async function () {
-                    const regionId = this.value;
-                    resetSelect(districtSelect, 'Select District', true);
-                    resetSelect(subcountySelect, 'Select Subcounty', true);
-                    if (regionId) {
-                        await populateDistricts(regionId, districtSelect, 'Select District');
-                        districtSelect.disabled = false;
-                    }
-                });
+                const from = (facilitiesPage - 1) * pageSize + 1;
+                const to = Math.min(facilitiesPage * pageSize, facilitiesTotal);
+                countEl.textContent = `Showing ${from}–${to} of ${facilitiesTotal.toLocaleString()}`;
+                updateSelectedFacilityUI();
+            } else {
+                wrapper.innerHTML = CL.empty('No facilities found', hasActiveFilters() ? 'Try a different search or clear the filters.' : 'No facilities fall within your assigned areas.', 'ti-building-hospital');
+                countEl.textContent = '0 facilities';
+                selectedFacility = null;
             }
 
-            if (districtSelect) {
-                districtSelect.addEventListener('change', async function () {
-                    const districtId = this.value;
-                    resetSelect(subcountySelect, 'Select Subcounty', true);
-                    if (districtId) {
-                        await populateSubcounties(districtId, subcountySelect, 'Select Subcounty');
-                        subcountySelect.disabled = false;
-                    }
-                });
-            }
-
-            if (saveBtn) {
-                saveBtn.addEventListener('click', saveFacility);
-            }
+            document.getElementById('facilitiesPageLabel').textContent = `Page ${facilitiesPage} of ${facilitiesTotalPages}`;
+            document.getElementById('facilitiesPrevBtn').disabled = facilitiesPage <= 1;
+            document.getElementById('facilitiesNextBtn').disabled = facilitiesPage >= facilitiesTotalPages;
+        } catch (error) {
+            wrapper.innerHTML = error.status === 403
+                ? '<div class="alert alert-warning m-3">You do not have permission to view facilities.</div>'
+                : `<div class="alert alert-danger m-3">Error loading facilities: ${CL.esc(error.message)}</div>`;
         }
+    }
 
-        async function populateDistricts(regionId, selectEl, defaultLabel) {
-            if (!selectEl) return;
-            try {
-                const response = await fetch(`${API_BASE}/districts/${regionId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load districts');
-                const districts = await response.json();
-                selectEl.innerHTML = `<option value="">${defaultLabel}</option>`;
-                districts.forEach(d => {
-                    const opt = document.createElement('option');
-                    opt.value = d.id;
-                    opt.textContent = d.name;
-                    selectEl.appendChild(opt);
-                });
-            } catch (error) {
-                console.error('Error loading districts:', error);
-                selectEl.innerHTML = `<option value="">Failed to load districts</option>`;
+    // ------------------------------------------------------------ create / edit / delete
+    function setupFormHandlers() {
+        const regionSelect = document.getElementById('formRegion');
+        const districtSelect = document.getElementById('formDistrict');
+        const subcountySelect = document.getElementById('formSubcounty');
+        regionSelect.addEventListener('change', async function () {
+            resetSelect(districtSelect, 'Select District', true);
+            resetSelect(subcountySelect, 'Select Subcounty', true);
+            if (this.value) {
+                await populateDistricts(this.value, districtSelect, 'Select District');
+                districtSelect.disabled = false;
             }
-        }
-
-        async function populateSubcounties(districtId, selectEl, defaultLabel) {
-            if (!selectEl) return;
-            try {
-                const response = await fetch(`${API_BASE}/subcounties/${districtId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load subcounties');
-                const subcounties = await response.json();
-                selectEl.innerHTML = `<option value="">${defaultLabel}</option>`;
-                subcounties.forEach(s => {
-                    const opt = document.createElement('option');
-                    opt.value = s.id;
-                    opt.textContent = s.name;
-                    selectEl.appendChild(opt);
-                });
-            } catch (error) {
-                console.error('Error loading subcounties:', error);
-                selectEl.innerHTML = `<option value="">Failed to load subcounties</option>`;
+        });
+        districtSelect.addEventListener('change', async function () {
+            resetSelect(subcountySelect, 'Select Subcounty', true);
+            if (this.value) {
+                await populateSubcounties(this.value, subcountySelect, 'Select Subcounty');
+                subcountySelect.disabled = false;
             }
-        }
+        });
+        document.getElementById('saveFacilityBtn').addEventListener('click', saveFacility);
+    }
 
-        function resetSelect(selectEl, defaultLabel, disable) {
-            if (!selectEl) return;
-            selectEl.innerHTML = `<option value="">${defaultLabel}</option>`;
-            selectEl.disabled = disable;
-        }
+    function openCreateModal() {
+        if (!canManageFacilities) return;
+        document.getElementById('facilityModalTitle').textContent = 'New Facility';
+        document.getElementById('facilityForm').reset();
+        document.getElementById('facilityId').value = '';
+        resetSelect(document.getElementById('formDistrict'), 'Select District', true);
+        resetSelect(document.getElementById('formSubcounty'), 'Select Subcounty', true);
+        facilityModal.show();
+    }
 
-        function resetMultiSelect(selectEl, placeholder) {
-            if (!selectEl) return;
-            selectEl.innerHTML = placeholder ? `<option value="" disabled>${placeholder}</option>` : '';
+    async function openEditModal(id, facilities) {
+        if (!canManageFacilities) return;
+        const facility = facilities.find(f => f.id == id);
+        if (!facility) return;
+        document.getElementById('facilityModalTitle').textContent = 'Edit Facility';
+        document.getElementById('facilityId').value = facility.id;
+        document.getElementById('formName').value = facility.name;
+        document.getElementById('formRegion').value = facility.regionId;
+        facilityModal.show();
+
+        const districtSelect = document.getElementById('formDistrict');
+        const subcountySelect = document.getElementById('formSubcounty');
+        await populateDistricts(facility.regionId, districtSelect, 'Select District');
+        districtSelect.disabled = false;
+        districtSelect.value = facility.districtId;
+        await populateSubcounties(facility.districtId, subcountySelect, 'Select Subcounty');
+        subcountySelect.disabled = false;
+        subcountySelect.value = facility.subcountyId;
+    }
+
+    async function saveFacility() {
+        if (!canManageFacilities) return;
+        const form = document.getElementById('facilityForm');
+        if (!form.reportValidity()) return;
+        const payload = {
+            name: document.getElementById('formName').value.trim(),
+            subcountyId: parseInt(document.getElementById('formSubcounty').value, 10)
+        };
+        const facilityId = document.getElementById('facilityId').value;
+        const isEdit = Boolean(facilityId);
+        const btn = document.getElementById('saveFacilityBtn');
+        btn.disabled = true;
+        try {
+            await CL.api(isEdit ? `${API_BASE}/facilities/${facilityId}` : `${API_BASE}/facilities`, { method: isEdit ? 'PUT' : 'POST', body: payload });
+            facilityModal.hide();
+            CL.toast(isEdit ? 'Facility updated' : 'Facility created');
+            loadFacilities();
+        } catch (error) {
+            CL.toast(error.message || 'Failed to save facility', 'bad');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function deleteFacility(id) {
+        if (!canManageFacilities) return;
+        const fac = facilitiesCache.find(f => f.id == id);
+        if (!confirm(`Delete ${fac ? fac.name : 'this facility'}? This action cannot be undone.`)) return;
+        try {
+            await CL.api(`${API_BASE}/facilities/${id}`, { method: 'DELETE' });
+            if (selectedFacility && selectedFacility.id == id) selectedFacility = null;
+            CL.closeDrawer();
+            CL.toast('Facility deleted');
+            loadFacilities();
+        } catch (error) {
+            CL.toast(error.message || 'Failed to delete facility', 'bad');
+        }
+    }
+
+    // ------------------------------------------------------------ hierarchy operations
+    async function loadHierarchyRegions() {
+        const ids = ['hierarchyRegionDistrict', 'hierarchyRegionSubcounty', 'hierarchyRegionFacility',
+            'hierarchyNewRegionDistrict', 'hierarchyNewRegionSubcounty', 'hierarchyNewRegionFacility'];
+        try {
+            const regions = await getRegions();
+            ids.forEach(id => fillSelect(document.getElementById(id), regions, 'Select Region'));
+        } catch (error) {
+            ids.forEach(id => { document.getElementById(id).innerHTML = '<option value="">Select Region (unavailable)</option>'; });
+        }
+        resetMultiSelect(document.getElementById('hierarchyDistricts'), 'Select a region first');
+        resetSelect(document.getElementById('hierarchyDistrictSubcounty'), 'Select District', true);
+        resetMultiSelect(document.getElementById('hierarchySubcounties'), 'Select a district first');
+        resetSelect(document.getElementById('hierarchyNewDistrictSubcounty'), 'Select District', true);
+        resetSelect(document.getElementById('hierarchyDistrictFacility'), 'Select District', true);
+        resetSelect(document.getElementById('hierarchySubcountyFacility'), 'Select Subcounty', true);
+        resetMultiSelect(document.getElementById('hierarchyFacilities'), 'Select a subcounty first');
+        resetSelect(document.getElementById('hierarchyNewDistrictFacility'), 'Select District', true);
+        resetSelect(document.getElementById('hierarchyNewSubcountyFacility'), 'Select Subcounty', true);
+    }
+
+    function updateSelCount(selectEl) {
+        const el = document.querySelector(`[data-sel-count="${selectEl.id}"]`);
+        if (el) el.textContent = `${getSelectedValues(selectEl).length} selected`;
+    }
+
+    function setupHierarchyHandlers() {
+        const $ = id => document.getElementById(id);
+        ['hierarchyDistricts', 'hierarchySubcounties', 'hierarchyFacilities'].forEach(id => $(id).addEventListener('change', () => updateSelCount($(id))));
+
+        // Districts → region
+        $('hierarchyRegionDistrict').addEventListener('change', async function () {
+            resetMultiSelect($('hierarchyDistricts'), 'Select a region first');
+            if (this.value) await populateMultiSelect(`${API_BASE}/districts/${this.value}`, $('hierarchyDistricts'), 'No districts found', 'districts');
+        });
+        $('moveDistrictsBtn').addEventListener('click', moveDistricts);
+
+        // Subcounties → district
+        $('hierarchyRegionSubcounty').addEventListener('change', async function () {
+            resetSelect($('hierarchyDistrictSubcounty'), 'Select District', true);
+            resetMultiSelect($('hierarchySubcounties'), 'Select a district first');
+            if (this.value) {
+                await populateDistricts(this.value, $('hierarchyDistrictSubcounty'), 'Select District');
+                $('hierarchyDistrictSubcounty').disabled = false;
+            }
+        });
+        $('hierarchyDistrictSubcounty').addEventListener('change', async function () {
+            resetMultiSelect($('hierarchySubcounties'), 'Select a district first');
+            if (this.value) await populateMultiSelect(`${API_BASE}/subcounties/${this.value}`, $('hierarchySubcounties'), 'No subcounties found', 'subcounties');
+        });
+        $('hierarchyNewRegionSubcounty').addEventListener('change', async function () {
+            resetSelect($('hierarchyNewDistrictSubcounty'), 'Select District', true);
+            if (this.value) {
+                await populateDistricts(this.value, $('hierarchyNewDistrictSubcounty'), 'Select District');
+                $('hierarchyNewDistrictSubcounty').disabled = false;
+            }
+        });
+        $('moveSubcountiesBtn').addEventListener('click', moveSubcounties);
+
+        // Facilities → subcounty
+        $('hierarchyRegionFacility').addEventListener('change', async function () {
+            resetSelect($('hierarchyDistrictFacility'), 'Select District', true);
+            resetSelect($('hierarchySubcountyFacility'), 'Select Subcounty', true);
+            resetMultiSelect($('hierarchyFacilities'), 'Select a subcounty first');
+            if (this.value) {
+                await populateDistricts(this.value, $('hierarchyDistrictFacility'), 'Select District');
+                $('hierarchyDistrictFacility').disabled = false;
+            }
+        });
+        $('hierarchyDistrictFacility').addEventListener('change', async function () {
+            resetSelect($('hierarchySubcountyFacility'), 'Select Subcounty', true);
+            resetMultiSelect($('hierarchyFacilities'), 'Select a subcounty first');
+            if (this.value) {
+                await populateSubcounties(this.value, $('hierarchySubcountyFacility'), 'Select Subcounty');
+                $('hierarchySubcountyFacility').disabled = false;
+            }
+        });
+        $('hierarchySubcountyFacility').addEventListener('change', async function () {
+            resetMultiSelect($('hierarchyFacilities'), 'Select a subcounty first');
+            if (this.value) await populateMultiSelect(`${API_BASE}/facilities/${this.value}`, $('hierarchyFacilities'), 'No facilities found', 'facilities');
+        });
+        $('hierarchyNewRegionFacility').addEventListener('change', async function () {
+            resetSelect($('hierarchyNewDistrictFacility'), 'Select District', true);
+            resetSelect($('hierarchyNewSubcountyFacility'), 'Select Subcounty', true);
+            if (this.value) {
+                await populateDistricts(this.value, $('hierarchyNewDistrictFacility'), 'Select District');
+                $('hierarchyNewDistrictFacility').disabled = false;
+            }
+        });
+        $('hierarchyNewDistrictFacility').addEventListener('change', async function () {
+            resetSelect($('hierarchyNewSubcountyFacility'), 'Select Subcounty', true);
+            if (this.value) {
+                await populateSubcounties(this.value, $('hierarchyNewSubcountyFacility'), 'Select Subcounty');
+                $('hierarchyNewSubcountyFacility').disabled = false;
+            }
+        });
+        $('moveFacilitiesBtn').addEventListener('click', moveFacilities);
+    }
+
+    async function populateMultiSelect(url, selectEl, emptyText, noun) {
+        try {
+            const items = await getJSON(url);
+            if (!Array.isArray(items) || !items.length) {
+                selectEl.innerHTML = `<option value="" disabled>${CL.esc(emptyText)}</option>`;
+                selectEl.disabled = true;
+            } else {
+                selectEl.innerHTML = items.map(x => `<option value="${x.id}">${CL.esc(x.name)}</option>`).join('');
+                selectEl.disabled = false;
+            }
+        } catch (error) {
+            selectEl.innerHTML = `<option value="" disabled>Failed to load ${noun}</option>`;
             selectEl.disabled = true;
         }
+        updateSelCount(selectEl);
+    }
 
-        async function loadFacilities(resetPage) {
-            if (resetPage) facilitiesPage = 1;
-            const wrapper = document.getElementById('facilitiesTableWrapper');
-            const countEl = document.getElementById('facilitiesCount');
-            if (!wrapper) return;
+    function getSelectedValues(selectEl) {
+        if (!selectEl) return [];
+        return Array.from(selectEl.selectedOptions || [])
+            .map(opt => parseInt(opt.value, 10))
+            .filter(id => !Number.isNaN(id) && id > 0);
+    }
 
-            wrapper.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></div>';
-            if (countEl) countEl.textContent = '';
+    function showHierarchyMessage(type, message) {
+        const container = document.getElementById('hierarchyMessage');
+        const alertType = type === 'danger' || type === 'error' ? 'danger' : type === 'success' ? 'success' : type === 'warning' ? 'warning' : 'info';
+        container.innerHTML = `
+            <div class="alert alert-${alertType} alert-dismissible fade show mb-0" role="alert">
+                ${CL.esc(message)}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>`;
+        if (alertType === 'success') CL.toast(message);
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
 
-            const params = new URLSearchParams();
-            const regionId = document.getElementById('filterRegion')?.value;
-            const districtId = document.getElementById('filterDistrict')?.value;
-            const subcountyId = document.getElementById('filterSubcounty')?.value;
-            const search = document.getElementById('filterSearch')?.value.trim();
-            const pageSize = parseInt(document.getElementById('facilitiesPageSize')?.value || '25', 10);
-
-            if (regionId) params.append('regionId', regionId);
-            if (districtId) params.append('districtId', districtId);
-            if (subcountyId) params.append('subcountyId', subcountyId);
-            if (search) params.append('search', search);
-            params.append('page', String(facilitiesPage));
-            params.append('pageSize', String(pageSize));
-
-            const url = `${API_BASE}/facilities?${params.toString()}`;
-
-            try {
-                const response = await fetch(url, { headers: getAuthHeaders(null) });
-                if (!response.ok) {
-                    if (response.status === 403) {
-                        wrapper.innerHTML = '<div class="alert alert-warning">You do not have permission to view facilities.</div>';
-                        return;
-                    }
-                    throw new Error(`Failed to load facilities (${response.status})`);
-                }
-
-                const payload = await response.json();
-                const facilities = Array.isArray(payload) ? payload : (payload.items || []);
-                facilitiesTotal = Array.isArray(payload) ? facilities.length : (payload.total || 0);
-                facilitiesTotalPages = Array.isArray(payload)
-                    ? 1
-                    : Math.max(1, payload.totalPages || 1);
-                if (payload.page) facilitiesPage = payload.page;
-
-                facilitiesCache = facilities;
-                if (selectedFacility) {
-                    const match = facilitiesCache.find(f => f.id === selectedFacility.id);
-                    if (match) {
-                        selectedFacility = match;
-                    } else {
-                        selectedFacility = null;
-                    }
-                }
-                if (facilities.length > 0) {
-                    wrapper.innerHTML = `
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle table-sm">
-                                <thead>
-                                    <tr>
-                                        <th>Name</th>
-                                        <th>Region</th>
-                                        <th>District</th>
-                                        <th>Subcounty</th>
-                                        <th>Created</th>
-                                        ${canManageFacilities ? '<th style="width: 130px">Actions</th>' : ''}
-                                    </tr>
-                                </thead>
-                                <tbody></tbody>
-                            </table>
-                        </div>`;
-                    const tbody = wrapper.querySelector('tbody');
-                    facilities.forEach(fac => {
-                        const tr = document.createElement('tr');
-                        tr.dataset.id = fac.id;
-                        tr.innerHTML = `
-                            <td>${fac.name}</td>
-                            <td>${fac.regionName || ''}</td>
-                            <td>${fac.districtName || ''}</td>
-                            <td>${fac.subcountyName || ''}</td>
-                            <td>${fac.createdAt ? new Date(fac.createdAt).toLocaleString() : ''}</td>
-                            ${canManageFacilities ? `
-                                <td>
-                                    <button class="btn btn-sm btn-outline-primary me-2" data-action="edit" data-id="${fac.id}"><i class="bi bi-pencil"></i></button>
-                                    <button class="btn btn-sm btn-outline-danger" data-action="delete" data-id="${fac.id}"><i class="bi bi-trash"></i></button>
-                                </td>` : ''}
-                        `;
-                        tr.addEventListener('click', (event) => {
-                            if (event.target.closest('button')) return;
-                            selectFacility(fac);
-                        });
-                        tbody.appendChild(tr);
-                    });
-
-                    if (canManageFacilities) {
-                        tbody.querySelectorAll('button[data-action="edit"]').forEach(btn => btn.addEventListener('click', (ev) => {
-                            ev.stopPropagation();
-                            openEditModal(btn.dataset.id, facilitiesCache);
-                        }));
-                        tbody.querySelectorAll('button[data-action="delete"]').forEach(btn => btn.addEventListener('click', (ev) => {
-                            ev.stopPropagation();
-                            deleteFacility(btn.dataset.id);
-                        }));
-                    }
-
-                    if (countEl) {
-                        const from = (facilitiesPage - 1) * pageSize + 1;
-                        const to = Math.min(facilitiesPage * pageSize, facilitiesTotal);
-                        countEl.textContent = `Showing ${from}–${to} of ${facilitiesTotal}`;
-                    }
-                    updateSelectedFacilityUI();
-                } else {
-                    wrapper.innerHTML = '<p class="text-center text-muted py-4">No facilities found.</p>';
-                    if (countEl) countEl.textContent = '0 facilities';
-                    selectedFacility = null;
-                    updateSelectedFacilityUI();
-                    const assessmentsWrapper = document.getElementById('facilityAssessmentsWrapper');
-                    if (assessmentsWrapper) {
-                        assessmentsWrapper.innerHTML = '<p class="text-muted">No facility selected.</p>';
-                    }
-                }
-
-                const prevBtn = document.getElementById('facilitiesPrevBtn');
-                const nextBtn = document.getElementById('facilitiesNextBtn');
-                const pageLabel = document.getElementById('facilitiesPageLabel');
-                if (pageLabel) pageLabel.textContent = `Page ${facilitiesPage} of ${facilitiesTotalPages}`;
-                if (prevBtn) prevBtn.disabled = facilitiesPage <= 1;
-                if (nextBtn) nextBtn.disabled = facilitiesPage >= facilitiesTotalPages;
-            } catch (error) {
-                console.error('Failed to load facilities:', error);
-                wrapper.innerHTML = `<div class="alert alert-danger">Error loading facilities: ${error.message}</div>`;
-            }
+    async function runMove(btn, url, body, fallbackMsg) {
+        btn.disabled = true;
+        try {
+            const res = await CL.api(url, { method: 'POST', body });
+            showHierarchyMessage('success', (res && res.message) || fallbackMsg);
+            return true;
+        } catch (error) {
+            showHierarchyMessage('danger', error.message || 'Move failed.');
+            return false;
+        } finally {
+            btn.disabled = false;
         }
+    }
 
-        function openCreateModal() {
-            if (!canManageFacilities) return;
-            document.getElementById('facilityModalTitle').textContent = 'New Facility';
-            document.getElementById('facilityForm').reset();
-            document.getElementById('facilityId').value = '';
-            resetSelect(document.getElementById('formDistrict'), 'Select District', true);
-            resetSelect(document.getElementById('formSubcounty'), 'Select Subcounty', true);
-            facilityModal.show();
+    async function moveDistricts() {
+        const districtIds = getSelectedValues(document.getElementById('hierarchyDistricts'));
+        const newRegionId = parseInt(document.getElementById('hierarchyNewRegionDistrict').value || '', 10);
+        if (!districtIds.length) return showHierarchyMessage('danger', 'Select at least one district to move.');
+        if (Number.isNaN(newRegionId) || newRegionId <= 0) return showHierarchyMessage('danger', 'Select a destination region.');
+        if (await runMove(document.getElementById('moveDistrictsBtn'), `${API_BASE}/hierarchy/districts/move`, { districtIds, newRegionId }, 'Districts moved successfully.')) {
+            await loadFacilities();
+            document.getElementById('hierarchyRegionDistrict').dispatchEvent(new Event('change'));
         }
+    }
 
-        function openEditModal(id, facilities) {
-            if (!canManageFacilities) return;
-            const facility = facilities.find(f => f.id == id);
-            if (!facility) return;
-            document.getElementById('facilityModalTitle').textContent = 'Edit Facility';
-            document.getElementById('facilityId').value = facility.id;
-            document.getElementById('formName').value = facility.name;
-
-            document.getElementById('formRegion').value = facility.regionId;
-            populateDistricts(facility.regionId, document.getElementById('formDistrict'), 'Select District').then(() => {
-                const districtSelect = document.getElementById('formDistrict');
-                districtSelect.disabled = false;
-                districtSelect.value = facility.districtId;
-                populateSubcounties(facility.districtId, document.getElementById('formSubcounty'), 'Select Subcounty').then(() => {
-                    const subcountySelect = document.getElementById('formSubcounty');
-                    subcountySelect.disabled = false;
-                    subcountySelect.value = facility.subcountyId;
-                });
-            });
-
-            facilityModal.show();
+    async function moveSubcounties() {
+        const subcountyIds = getSelectedValues(document.getElementById('hierarchySubcounties'));
+        const newDistrictId = parseInt(document.getElementById('hierarchyNewDistrictSubcounty').value || '', 10);
+        if (!subcountyIds.length) return showHierarchyMessage('danger', 'Select at least one subcounty to move.');
+        if (Number.isNaN(newDistrictId) || newDistrictId <= 0) return showHierarchyMessage('danger', 'Select a destination district.');
+        if (await runMove(document.getElementById('moveSubcountiesBtn'), `${API_BASE}/hierarchy/subcounties/move`, { subcountyIds, newDistrictId }, 'Subcounties moved successfully.')) {
+            await loadFacilities();
+            document.getElementById('hierarchyDistrictSubcounty').dispatchEvent(new Event('change'));
         }
+    }
 
-        async function saveFacility() {
-            if (!canManageFacilities) return;
-            const form = document.getElementById('facilityForm');
-            if (!form.reportValidity()) return;
-
-            const payload = {
-                name: document.getElementById('formName').value.trim(),
-                subcountyId: parseInt(document.getElementById('formSubcounty').value, 10)
-            };
-
-            const facilityId = document.getElementById('facilityId').value;
-            const isEdit = Boolean(facilityId);
-
-            try {
-                const response = await fetch(isEdit ? `${API_BASE}/facilities/${facilityId}` : `${API_BASE}/facilities`, {
-                    method: isEdit ? 'PUT' : 'POST',
-                    headers: getAuthHeaders('application/json'),
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    const error = await response.json().catch(() => ({ error: 'Failed to save facility' }));
-                    throw new Error(error.error || 'Failed to save facility');
-                }
-
-                facilityModal.hide();
-                loadFacilities();
-            } catch (error) {
-                console.error('Error saving facility:', error);
-                alert(error.message || 'Failed to save facility');
-            }
+    async function moveFacilities() {
+        const facilityIds = getSelectedValues(document.getElementById('hierarchyFacilities'));
+        const newSubcountyId = parseInt(document.getElementById('hierarchyNewSubcountyFacility').value || '', 10);
+        if (!facilityIds.length) return showHierarchyMessage('danger', 'Select at least one facility to move.');
+        if (Number.isNaN(newSubcountyId) || newSubcountyId <= 0) return showHierarchyMessage('danger', 'Select a destination subcounty.');
+        if (await runMove(document.getElementById('moveFacilitiesBtn'), `${API_BASE}/hierarchy/facilities/move`, { facilityIds, newSubcountyId }, 'Facilities moved successfully.')) {
+            selectedFacility = null;
+            await loadFacilities();
+            document.getElementById('hierarchySubcountyFacility').dispatchEvent(new Event('change'));
         }
-
-        async function deleteFacility(id) {
-            if (!canManageFacilities) return;
-            if (!confirm('Delete this facility? This action cannot be undone.')) return;
-
-            try {
-                const response = await fetch(`${API_BASE}/facilities/${id}`, {
-                    method: 'DELETE',
-                    headers: getAuthHeaders(null)
-                });
-
-                if (!response.ok) {
-                    const error = await response.json().catch(() => ({ error: 'Failed to delete facility' }));
-                    throw new Error(error.error || 'Failed to delete facility');
-                }
-
-                if (selectedFacility && selectedFacility.id == id) {
-                    selectedFacility = null;
-                    updateSelectedFacilityUI();
-                    const assessmentsWrapper = document.getElementById('facilityAssessmentsWrapper');
-                    if (assessmentsWrapper) {
-                        assessmentsWrapper.innerHTML = '<p class="text-muted">No facility selected.</p>';
-                    }
-                }
-
-                loadFacilities();
-            } catch (error) {
-                console.error('Error deleting facility:', error);
-                alert(error.message || 'Failed to delete facility');
-            }
-        }
-
-        async function loadHierarchyRegions() {
-            const regionSelects = [
-                { element: document.getElementById('hierarchyRegionDistrict'), label: 'Select Region' },
-                { element: document.getElementById('hierarchyRegionSubcounty'), label: 'Select Region' },
-                { element: document.getElementById('hierarchyRegionFacility'), label: 'Select Region' },
-                { element: document.getElementById('hierarchyNewRegionDistrict'), label: 'Select Region' },
-                { element: document.getElementById('hierarchyNewRegionSubcounty'), label: 'Select Region' },
-                { element: document.getElementById('hierarchyNewRegionFacility'), label: 'Select Region' },
-            ];
-
-            try {
-                const response = await fetch(`${API_BASE}/regions`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load regions');
-                const regions = await response.json();
-
-                regionSelects.forEach(({ element, label }) => {
-                    if (!element) return;
-                    element.innerHTML = `<option value="">${label}</option>`;
-                    regions.forEach(region => {
-                        const opt = document.createElement('option');
-                        opt.value = region.id;
-                        opt.textContent = region.name;
-                        element.appendChild(opt);
-                    });
-                });
-            } catch (error) {
-                console.error('Error loading hierarchy regions:', error);
-                regionSelects.forEach(({ element, label }) => {
-                    if (!element) return;
-                    element.innerHTML = `<option value="">${label} (unavailable)</option>`;
-                });
-            }
-
-            resetMultiSelect(document.getElementById('hierarchyDistricts'), 'Select a region first');
-            resetSelect(document.getElementById('hierarchyDistrictSubcounty'), 'Select District', true);
-            resetMultiSelect(document.getElementById('hierarchySubcounties'), 'Select a district first');
-            resetSelect(document.getElementById('hierarchyNewDistrictSubcounty'), 'Select District', true);
-            resetSelect(document.getElementById('hierarchyDistrictFacility'), 'Select District', true);
-            resetSelect(document.getElementById('hierarchySubcountyFacility'), 'Select Subcounty', true);
-            resetMultiSelect(document.getElementById('hierarchyFacilities'), 'Select a subcounty first');
-            resetSelect(document.getElementById('hierarchyNewDistrictFacility'), 'Select District', true);
-            resetSelect(document.getElementById('hierarchyNewSubcountyFacility'), 'Select Subcounty', true);
-        }
-
-        function setupHierarchyHandlers() {
-            const regionDistrictSelect = document.getElementById('hierarchyRegionDistrict');
-            const districtMultiSelect = document.getElementById('hierarchyDistricts');
-            if (regionDistrictSelect && districtMultiSelect) {
-                regionDistrictSelect.addEventListener('change', async function () {
-                    resetMultiSelect(districtMultiSelect, 'Select a region first');
-                    const regionId = this.value;
-                    if (regionId) {
-                        await populateDistrictMultiSelect(regionId, districtMultiSelect, 'No districts found');
-                    }
-                });
-            }
-            const moveDistrictsBtn = document.getElementById('moveDistrictsBtn');
-            if (moveDistrictsBtn) moveDistrictsBtn.addEventListener('click', moveDistricts);
-
-            const regionSubcountySelect = document.getElementById('hierarchyRegionSubcounty');
-            const districtSubcountySelect = document.getElementById('hierarchyDistrictSubcounty');
-            const subcountyMultiSelect = document.getElementById('hierarchySubcounties');
-            if (regionSubcountySelect && districtSubcountySelect) {
-                regionSubcountySelect.addEventListener('change', async function () {
-                    const regionId = this.value;
-                    resetSelect(districtSubcountySelect, 'Select District', true);
-                    resetMultiSelect(subcountyMultiSelect, 'Select a district first');
-                    if (regionId) {
-                        await populateDistricts(regionId, districtSubcountySelect, 'Select District');
-                        districtSubcountySelect.disabled = false;
-                    }
-                });
-            }
-            if (districtSubcountySelect && subcountyMultiSelect) {
-                districtSubcountySelect.addEventListener('change', async function () {
-                    const districtId = this.value;
-                    resetMultiSelect(subcountyMultiSelect, 'Select a district first');
-                    if (districtId) {
-                        await populateSubcountyMultiSelect(districtId, subcountyMultiSelect, 'No subcounties found');
-                    }
-                });
-            }
-            const newRegionSubcountySelect = document.getElementById('hierarchyNewRegionSubcounty');
-            const newDistrictSubcountySelect = document.getElementById('hierarchyNewDistrictSubcounty');
-            if (newRegionSubcountySelect && newDistrictSubcountySelect) {
-                newRegionSubcountySelect.addEventListener('change', async function () {
-                    const regionId = this.value;
-                    resetSelect(newDistrictSubcountySelect, 'Select District', true);
-                    if (regionId) {
-                        await populateDistricts(regionId, newDistrictSubcountySelect, 'Select District');
-                        newDistrictSubcountySelect.disabled = false;
-                    }
-                });
-            }
-            const moveSubcountiesBtn = document.getElementById('moveSubcountiesBtn');
-            if (moveSubcountiesBtn) moveSubcountiesBtn.addEventListener('click', moveSubcounties);
-
-            const regionFacilitySelect = document.getElementById('hierarchyRegionFacility');
-            const districtFacilitySelect = document.getElementById('hierarchyDistrictFacility');
-            const subcountyFacilitySelect = document.getElementById('hierarchySubcountyFacility');
-            const facilitiesMultiSelect = document.getElementById('hierarchyFacilities');
-            if (regionFacilitySelect && districtFacilitySelect) {
-                regionFacilitySelect.addEventListener('change', async function () {
-                    const regionId = this.value;
-                    resetSelect(districtFacilitySelect, 'Select District', true);
-                    resetSelect(subcountyFacilitySelect, 'Select Subcounty', true);
-                    resetMultiSelect(facilitiesMultiSelect, 'Select a subcounty first');
-                    if (regionId) {
-                        await populateDistricts(regionId, districtFacilitySelect, 'Select District');
-                        districtFacilitySelect.disabled = false;
-                    }
-                });
-            }
-            if (districtFacilitySelect && subcountyFacilitySelect) {
-                districtFacilitySelect.addEventListener('change', async function () {
-                    const districtId = this.value;
-                    resetSelect(subcountyFacilitySelect, 'Select Subcounty', true);
-                    resetMultiSelect(facilitiesMultiSelect, 'Select a subcounty first');
-                    if (districtId) {
-                        await populateSubcounties(districtId, subcountyFacilitySelect, 'Select Subcounty');
-                        subcountyFacilitySelect.disabled = false;
-                    }
-                });
-            }
-            if (subcountyFacilitySelect && facilitiesMultiSelect) {
-                subcountyFacilitySelect.addEventListener('change', async function () {
-                    const subcountyId = this.value;
-                    resetMultiSelect(facilitiesMultiSelect, 'Select a subcounty first');
-                    if (subcountyId) {
-                        await populateFacilitiesMultiSelect(subcountyId, facilitiesMultiSelect, 'No facilities found');
-                    }
-                });
-            }
-
-            const newRegionFacilitySelect = document.getElementById('hierarchyNewRegionFacility');
-            const newDistrictFacilitySelect = document.getElementById('hierarchyNewDistrictFacility');
-            const newSubcountyFacilitySelect = document.getElementById('hierarchyNewSubcountyFacility');
-            if (newRegionFacilitySelect && newDistrictFacilitySelect) {
-                newRegionFacilitySelect.addEventListener('change', async function () {
-                    const regionId = this.value;
-                    resetSelect(newDistrictFacilitySelect, 'Select District', true);
-                    resetSelect(newSubcountyFacilitySelect, 'Select Subcounty', true);
-                    if (regionId) {
-                        await populateDistricts(regionId, newDistrictFacilitySelect, 'Select District');
-                        newDistrictFacilitySelect.disabled = false;
-                    }
-                });
-            }
-            if (newDistrictFacilitySelect && newSubcountyFacilitySelect) {
-                newDistrictFacilitySelect.addEventListener('change', async function () {
-                    const districtId = this.value;
-                    resetSelect(newSubcountyFacilitySelect, 'Select Subcounty', true);
-                    if (districtId) {
-                        await populateSubcounties(districtId, newSubcountyFacilitySelect, 'Select Subcounty');
-                        newSubcountyFacilitySelect.disabled = false;
-                    }
-                });
-            }
-            const moveFacilitiesBtn = document.getElementById('moveFacilitiesBtn');
-            if (moveFacilitiesBtn) moveFacilitiesBtn.addEventListener('click', moveFacilities);
-        }
-
-        async function populateDistrictMultiSelect(regionId, selectEl, emptyText) {
-            if (!selectEl) return;
-            if (!regionId) {
-                resetMultiSelect(selectEl, 'Select a region first');
-                return;
-            }
-            try {
-                const response = await fetch(`${API_BASE}/districts/${regionId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load districts');
-                const districts = await response.json();
-                if (!Array.isArray(districts) || districts.length === 0) {
-                    selectEl.innerHTML = `<option value="" disabled>${emptyText}</option>`;
-                    selectEl.disabled = true;
-                    return;
-                }
-                selectEl.innerHTML = '';
-                districts.forEach(d => {
-                    const opt = document.createElement('option');
-                    opt.value = d.id;
-                    opt.textContent = d.name;
-                    selectEl.appendChild(opt);
-                });
-                selectEl.disabled = false;
-            } catch (error) {
-                console.error('Error loading districts:', error);
-                selectEl.innerHTML = `<option value="" disabled>Failed to load districts</option>`;
-                selectEl.disabled = true;
-            }
-        }
-
-        async function populateSubcountyMultiSelect(districtId, selectEl, emptyText) {
-            if (!selectEl) return;
-            if (!districtId) {
-                resetMultiSelect(selectEl, 'Select a district first');
-                return;
-            }
-            try {
-                const response = await fetch(`${API_BASE}/subcounties/${districtId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load subcounties');
-                const subcounties = await response.json();
-                if (!Array.isArray(subcounties) || subcounties.length === 0) {
-                    selectEl.innerHTML = `<option value="" disabled>${emptyText}</option>`;
-                    selectEl.disabled = true;
-                    return;
-                }
-                selectEl.innerHTML = '';
-                subcounties.forEach(s => {
-                    const opt = document.createElement('option');
-                    opt.value = s.id;
-                    opt.textContent = s.name;
-                    selectEl.appendChild(opt);
-                });
-                selectEl.disabled = false;
-            } catch (error) {
-                console.error('Error loading subcounties:', error);
-                selectEl.innerHTML = `<option value="" disabled>Failed to load subcounties</option>`;
-                selectEl.disabled = true;
-            }
-        }
-
-        async function populateFacilitiesMultiSelect(subcountyId, selectEl, emptyText) {
-            if (!selectEl) return;
-            if (!subcountyId) {
-                resetMultiSelect(selectEl, 'Select a subcounty first');
-                return;
-            }
-            try {
-                const response = await fetch(`${API_BASE}/facilities/${subcountyId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) throw new Error('Failed to load facilities');
-                const facilities = await response.json();
-                if (!Array.isArray(facilities) || facilities.length === 0) {
-                    selectEl.innerHTML = `<option value="" disabled>${emptyText}</option>`;
-                    selectEl.disabled = true;
-                    return;
-                }
-                selectEl.innerHTML = '';
-                facilities.forEach(fac => {
-                    const opt = document.createElement('option');
-                    opt.value = fac.id;
-                    opt.textContent = fac.name;
-                    selectEl.appendChild(opt);
-                });
-                selectEl.disabled = false;
-            } catch (error) {
-                console.error('Error loading facilities:', error);
-                selectEl.innerHTML = `<option value="" disabled>Failed to load facilities</option>`;
-                selectEl.disabled = true;
-            }
-        }
-
-        function getSelectedValues(selectEl) {
-            if (!selectEl) return [];
-            return Array.from(selectEl.selectedOptions || [])
-                .map(opt => parseInt(opt.value, 10))
-                .filter(id => !Number.isNaN(id) && id > 0);
-        }
-
-        function showHierarchyMessage(type, message) {
-            const container = document.getElementById('hierarchyMessage');
-            if (!container) return;
-            const alertType = type === 'danger' || type === 'error' ? 'danger'
-                : type === 'success' ? 'success'
-                : type === 'warning' ? 'warning' : 'info';
-            container.innerHTML = `
-                <div class="alert alert-${alertType} alert-dismissible fade show" role="alert">
-                    ${message}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                </div>`;
-        }
-
-        async function moveDistricts() {
-            const districtSelect = document.getElementById('hierarchyDistricts');
-            const newRegionSelect = document.getElementById('hierarchyNewRegionDistrict');
-            const districtIds = getSelectedValues(districtSelect);
-            const newRegionId = parseInt(newRegionSelect?.value || '', 10);
-
-            if (!districtIds.length) {
-                showHierarchyMessage('danger', 'Select at least one district to move.');
-                return;
-            }
-            if (Number.isNaN(newRegionId) || newRegionId <= 0) {
-                showHierarchyMessage('danger', 'Select a destination region.');
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_BASE}/hierarchy/districts/move`, {
-                    method: 'POST',
-                    headers: getAuthHeaders('application/json'),
-                    body: JSON.stringify({ districtIds, newRegionId }),
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (!response.ok) {
-                    throw new Error(payload.error || 'Failed to move districts');
-                }
-                showHierarchyMessage('success', payload.message || 'Districts moved successfully.');
-                await loadFacilities();
-                document.getElementById('hierarchyRegionDistrict')?.dispatchEvent(new Event('change'));
-            } catch (error) {
-                console.error('Error moving districts:', error);
-                showHierarchyMessage('danger', error.message || 'Failed to move districts.');
-            }
-        }
-
-        async function moveSubcounties() {
-            const subcountySelect = document.getElementById('hierarchySubcounties');
-            const newDistrictSelect = document.getElementById('hierarchyNewDistrictSubcounty');
-            const subcountyIds = getSelectedValues(subcountySelect);
-            const newDistrictId = parseInt(newDistrictSelect?.value || '', 10);
-
-            if (!subcountyIds.length) {
-                showHierarchyMessage('danger', 'Select at least one subcounty to move.');
-                return;
-            }
-            if (Number.isNaN(newDistrictId) || newDistrictId <= 0) {
-                showHierarchyMessage('danger', 'Select a destination district.');
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_BASE}/hierarchy/subcounties/move`, {
-                    method: 'POST',
-                    headers: getAuthHeaders('application/json'),
-                    body: JSON.stringify({ subcountyIds, newDistrictId }),
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (!response.ok) {
-                    throw new Error(payload.error || 'Failed to move subcounties');
-                }
-                showHierarchyMessage('success', payload.message || 'Subcounties moved successfully.');
-                await loadFacilities();
-                document.getElementById('hierarchyDistrictSubcounty')?.dispatchEvent(new Event('change'));
-            } catch (error) {
-                console.error('Error moving subcounties:', error);
-                showHierarchyMessage('danger', error.message || 'Failed to move subcounties.');
-            }
-        }
-
-        async function moveFacilities() {
-            const facilitiesSelect = document.getElementById('hierarchyFacilities');
-            const newSubcountySelect = document.getElementById('hierarchyNewSubcountyFacility');
-            const facilityIds = getSelectedValues(facilitiesSelect);
-            const newSubcountyId = parseInt(newSubcountySelect?.value || '', 10);
-
-            if (!facilityIds.length) {
-                showHierarchyMessage('danger', 'Select at least one facility to move.');
-                return;
-            }
-            if (Number.isNaN(newSubcountyId) || newSubcountyId <= 0) {
-                showHierarchyMessage('danger', 'Select a destination subcounty.');
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_BASE}/hierarchy/facilities/move`, {
-                    method: 'POST',
-                    headers: getAuthHeaders('application/json'),
-                    body: JSON.stringify({ facilityIds, newSubcountyId }),
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (!response.ok) {
-                    throw new Error(payload.error || 'Failed to move facilities');
-                }
-                showHierarchyMessage('success', payload.message || 'Facilities moved successfully.');
-                selectedFacility = null;
-                await loadFacilities();
-            } catch (error) {
-                console.error('Error moving facilities:', error);
-                showHierarchyMessage('danger', error.message || 'Failed to move facilities.');
-            }
-        }
-    </script>
+    }
+</script>
 </body>
 </html>
-
-

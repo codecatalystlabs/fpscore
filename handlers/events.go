@@ -161,7 +161,7 @@ func GetEvents(c *fiber.Ctx) error {
 	}
 
 	if endDate != "" {
-		query += fmt.Sprintf(" AND e.created_at <= $%d", argIdx)
+		query += fmt.Sprintf(" AND e.created_at < ($%d::date + INTERVAL '1 day')", argIdx)
 		args = append(args, endDate)
 		argIdx++
 	}
@@ -265,7 +265,7 @@ func GetEvents(c *fiber.Ctx) error {
 	}
 
 	if endDate != "" {
-		countQuery += fmt.Sprintf(" AND e.created_at <= $%d", countArgIdx)
+		countQuery += fmt.Sprintf(" AND e.created_at < ($%d::date + INTERVAL '1 day')", countArgIdx)
 		countArgs = append(countArgs, endDate)
 		countArgIdx++
 	}

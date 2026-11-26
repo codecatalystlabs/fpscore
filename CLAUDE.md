@@ -63,6 +63,12 @@ Permissions are not free-form: the canonical set lives in `PredefinedPermissions
 
 `jwtSecret` is currently a hardcoded constant in `handlers/auth.go` (`"change-this-secret"`) — treat as a known issue, not a pattern to copy.
 
+### Frontend design system ("Clinical Light")
+
+All pages use `public/clinical.css` (Public Sans, forest green `#0F6B4C`; re-themes Bootstrap 5.3) and the page skeleton documented at the top of that file. `public/navigation.js` renders the topbar + grouped sidebar into `[data-shell="topbar"|"sidebar"]` and exposes `window.CL` helpers (`CL.api`, `CL.tone`, `CL.levelPill`, `CL.scoreBar`, `CL.drawer`, `CL.toast`, …) — use these instead of per-page fetch wrappers. `moh-theme.css` is a legacy alias that imports `clinical.css`.
+
+Dashboards (`dashboard.html`, `rhspars-dashboard.html`) use ECharts via `public/cl-dash.js` + `dashboard.css`, fed by `GET /api/analytics/proficiency` and `GET /api/analytics/rhspars` (`handlers/analytics.go`). Analytics scope with `getUserScopeAreas`, which keeps only the most specific level of each `user_admin_areas` row; `GetUserAdminAreas` also returns parent IDs (needed by the location dropdowns), so using it for data scoping widens district users to their whole region.
+
 ### Frontend permission model
 
 `GET /api/navigation` (`handlers/navigation.go`) returns the menu items the current user may see, computed from their permissions — the frontend renders nav from this, it does not hardcode it. Keep `navigation.go` in sync with the routes/permissions in `cmd/main.go` when adding a new admin page.

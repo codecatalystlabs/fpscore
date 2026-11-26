@@ -32,3 +32,22 @@ func PerformanceLevelFromPercentage(percentage float64) string {
 	}
 	return "Not Acceptable"
 }
+
+// RH SPARS performance bands (separate from the FP proficiency bands above):
+// Below Acceptable <= 50%, Average 51-79%, Good 80-100%.
+const (
+	RHSParsLevelBelowAcceptable = "Below Acceptable"
+	RHSParsLevelAverage         = "Average"
+	RHSParsLevelGood            = "Good"
+)
+
+// RHSParsLevelFromPercentage maps a percentage to Below Acceptable / Average / Good.
+func RHSParsLevelFromPercentage(percentage float64) string {
+	if percentage >= 80 {
+		return RHSParsLevelGood
+	}
+	if percentage > 50 {
+		return RHSParsLevelAverage
+	}
+	return RHSParsLevelBelowAcceptable
+}

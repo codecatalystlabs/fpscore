@@ -3,178 +3,143 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>View Assessment - Family Planning Score Tool</title>
+    <title>Assessment report · Proficiency Score Tool</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="moh-theme.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="clinical.css" rel="stylesheet">
     <style>
-        .score-card {
-            text-align: center;
-            padding: 2rem;
-            border-radius: 0.5rem;
-            margin-bottom: 2rem;
+        .area-grid { grid-template-columns: minmax(0, 2.2fr) minmax(0, 2fr) 100px 150px 24px; }
+        .area-grid .name { font-size: 15px; font-weight: 600; }
+        .area-grid .tag { font-size: 13px; color: var(--cl-faint); }
+        .area-grid .chev { color: var(--cl-placeholder); font-size: 16px; }
+        .ans { flex: none; font-size: 13px; font-weight: 700; padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
+        .ans.yes { background: var(--cl-good-bg); color: var(--cl-good); }
+        .ans.no { background: var(--cl-bad-bg); color: var(--cl-bad); }
+        .ans.na { background: var(--cl-line-2); color: var(--cl-ink-2); }
+        .resp-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+        .resp-tile { border: 1px solid var(--cl-line-2); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+        .resp-tile .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+        .resp-tile .k { font-size: 13px; color: var(--cl-muted); font-weight: 600; }
+        .miss-list .cl-q { padding: 12px 0; }
+        .print-only { display: none; }
+        @media (max-width: 900px) {
+            .area-grid { grid-template-columns: minmax(0, 1fr) 110px; gap: 10px 16px; }
+            .area-grid.cl-rows-head { display: none; }
+            .area-grid > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+            .area-grid > :nth-child(3), .area-grid > :nth-child(5) { display: none; }
         }
-        .score-proficient {
-            background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
-            color: white;
+        @media (max-width: 600px) {
+            .cl-kv { grid-template-columns: 110px minmax(0, 1fr); }
         }
-        .score-competent {
-            background: linear-gradient(135deg, #ffc107 0%, #ff9800 100%);
-            color: white;
-        }
-        .score-not-acceptable {
-            background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
-            color: white;
-        }
-        .contribution-item {
-            padding: 0.75rem;
-            border-left: 4px solid;
-            margin-bottom: 0.5rem;
-            border-radius: 0.25rem;
-        }
-        .contribution-good {
-            background: #d4edda;
-            border-color: #28a745;
-        }
-        .contribution-bad {
-            background: #f8d7da;
-            border-color: #dc3545;
-        }
-        .contribution-na {
-            background: #e2e3e5;
-            border-color: #6c757d;
-        }
-        .thematic-score {
-            margin-bottom: 1rem;
+        @media print {
+            .print-only { display: block; }
+            .area-grid .chev { display: none; }
+            .cl-hero-score .big { font-size: 44px; }
         }
     </style>
 </head>
-<body class="moh-body" data-nav-tool="proficiency">
-    <header class="moh-topbar">
-        <a class="moh-brand" href="tools.html">
-            <div class="moh-brand-mark"><i class="bi bi-shield-check"></i></div>
-            <div class="moh-brand-text">
-                <div class="eyebrow">Proficiency Score Tool</div>
-                <div class="title">Ministry of Health</div>
-            </div>
-        </a>
-        <div class="moh-topbar-actions">
-            <a class="moh-btn moh-btn-ghost" href="tools.html"><i class="bi bi-grid"></i> All tools</a>
-            <button type="button" class="moh-btn moh-btn-ghost" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
-        </div>
-    </header>
-    <div class="moh-layout">
-        <aside class="moh-sidebar">
-            <div class="nav-heading">Navigation</div>
-            <div id="navigationItems"></div>
-        </aside>
-        <main class="moh-main">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <div class="moh-hero mb-0 flex-grow-1 me-3">
-                    <h1 class="h5 mb-0" style="color:var(--moh-green-dark)">
-                        <i class="bi bi-clipboard-data"></i> Assessment Details
-                    </h1>
-                </div>
-                <a href="home.html" class="moh-btn moh-btn-ghost">
-                    <i class="bi bi-arrow-left"></i> Back
-                </a>
-            </div>
-
-        <!-- Assessment Info -->
-        <div class="moh-card mb-4">
-            <div class="card-body">
-                <h5 class="card-title">Assessment Information</h5>
-                <div class="row">
-                    <div class="col-md-6">
-                        <p><strong>Health Worker:</strong> <span id="healthWorkerName"></span></p>
-                        <p><strong>Facility:</strong> <span id="facilityName"></span></p>
-                        <p><strong>Assessment Type:</strong> <span id="assessmentType"></span></p>
-                        <p><strong>Date:</strong> <span id="assessmentDate"></span></p>
+<body class="cl" data-nav-tool="proficiency">
+<div class="cl-app">
+    <header class="cl-topbar" data-shell="topbar"></header>
+    <div class="cl-frame">
+        <aside class="cl-sidebar" data-shell="sidebar"></aside>
+        <main class="cl-main">
+            <div class="cl-page">
+                <div class="cl-page-head">
+                    <div>
+                        <div class="cl-crumb"><a href="home.html">Proficiency Score Tool / Assessments</a> / <span id="crumbId">Assessment</span></div>
+                        <h1 class="cl-title" id="healthWorkerName"><span class="cl-skel" style="display:inline-block;width:260px;height:28px"></span></h1>
+                        <p class="cl-sub"><span id="assessmentType">—</span> · <span id="assessmentDate">—</span></p>
                     </div>
-                    <div class="col-md-6">
-                        <p><strong>Assessor:</strong> <span id="assessorName"></span></p>
-                        <p><strong>Client:</strong> <span id="clientName"></span></p>
-                        <p><strong>Notes:</strong> <span id="notes"></span></p>
+                    <div class="cl-actions">
+                        <a href="home.html" class="cl-btn cl-btn-ghost" id="backLink"><i class="ti ti-arrow-left"></i>Back</a>
+                        <button type="button" class="cl-btn cl-btn-ghost" id="exportCsv" disabled><i class="ti ti-download"></i>Export CSV</button>
+                        <button type="button" class="cl-btn cl-btn-primary" id="printBtn"><i class="ti ti-printer"></i>Print</button>
                     </div>
                 </div>
-            </div>
-        </div>
 
-        <!-- Overall Score -->
-        <div class="score-card" id="overallScoreCard">
-            <h2 id="performanceLevel"></h2>
-            <h1 class="display-4 mb-3" id="percentageScore"></h1>
-            <p class="mb-0">
-                <span id="achievedScore"></span> / <span id="totalPossibleScore"></span> points
-            </p>
-        </div>
+                <div id="loadError" hidden></div>
 
-        <!-- Thematic Area Scores -->
-        <div class="card mb-4">
-            <div class="card-body">
-                <h5 class="card-title">Scores by Thematic Area</h5>
-                <div id="thematicScoresContainer">
-                    <!-- Thematic scores will be loaded here -->
-                </div>
-            </div>
-        </div>
-
-        <!-- Response Summary -->
-        <div class="row">
-            <div class="col-md-4">
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <h5 class="card-title text-success">
-                            <i class="bi bi-check-circle"></i> Questions Answered Yes
-                        </h5>
-                        <div id="yesResponses">
-                            <!-- Yes responses will be loaded here -->
+                <!-- Overall score -->
+                <section class="cl-card" id="overallScoreCard" style="padding:28px 32px">
+                    <div class="cl-hero-score">
+                        <div class="cl-stack">
+                            <div class="cl-label" style="color:var(--cl-muted)">Overall proficiency</div>
+                            <div class="cl-row-flex" style="align-items:baseline;gap:16px">
+                                <div class="big" id="percentageScore">—</div>
+                                <span id="performanceLevel"></span>
+                            </div>
+                            <div class="text-muted"><span id="achievedScore">0</span> of <span id="totalPossibleScore">0</span> points · <span id="areaCount">0</span> thematic areas assessed</div>
+                            <div class="cl-bar lg"><span id="overallBar" style="width:0%"></span></div>
+                        </div>
+                        <div class="side">
+                            <div class="cl-label" style="color:var(--cl-muted)">Scoring bands</div>
+                            <div class="cl-band"><span><span class="sw" style="background:var(--cl-good)"></span>Proficient</span><span class="rng">&gt; 90%</span></div>
+                            <div class="cl-band"><span><span class="sw" style="background:var(--cl-warn-bar)"></span>Competent</span><span class="rng">70 – 90%</span></div>
+                            <div class="cl-band"><span><span class="sw" style="background:var(--cl-bad)"></span>Not Acceptable</span><span class="rng">&lt; 70%</span></div>
                         </div>
                     </div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <h5 class="card-title text-danger">
-                            <i class="bi bi-x-circle"></i> Questions Answered No
-                        </h5>
-                        <div id="noResponses">
-                            <!-- No responses will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-4">
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <h5 class="card-title text-secondary">
-                            <i class="bi bi-dash-circle"></i> Questions Not Applicable
-                        </h5>
-                        <div id="naResponses">
-                            <!-- N/A responses will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+                </section>
 
-        <!-- Detailed Responses -->
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Detailed Responses</h5>
-                <div class="accordion" id="responsesAccordion">
-                    <!-- Responses will be loaded here -->
+                <div class="cl-grid g2 gap-lg">
+                    <section class="cl-card">
+                        <div class="cl-card-head"><div><h2 class="cl-card-title">Assessment details</h2></div></div>
+                        <dl class="cl-kv mb-0">
+                            <dt>Health worker</dt><dd id="hwName">—</dd>
+                            <dt>Facility</dt><dd id="facilityName">—</dd>
+                            <dt>Assessor</dt><dd id="assessorName">—</dd>
+                            <dt>Client</dt><dd id="clientName">—</dd>
+                            <dt>Notes</dt><dd id="notes" style="font-weight:500">—</dd>
+                        </dl>
+                    </section>
+                    <section class="cl-card">
+                        <div class="cl-card-head"><div><h2 class="cl-card-title">Responses</h2><p class="cl-card-sub">N/A items are excluded from the score.</p></div></div>
+                        <div class="resp-tiles">
+                            <div class="resp-tile"><span class="k">Yes</span><span class="v tone-good" id="countYes">0</span></div>
+                            <div class="resp-tile"><span class="k">No</span><span class="v tone-bad" id="countNo">0</span></div>
+                            <div class="resp-tile"><span class="k">N/A</span><span class="v" id="countNa">0</span></div>
+                        </div>
+                        <div class="cl-help" id="criticalNote"></div>
+                    </section>
                 </div>
+
+                <!-- Thematic areas -->
+                <section class="cl-card flush">
+                    <div class="cl-card-head">
+                        <div>
+                            <h2 class="cl-card-title">Performance by thematic area</h2>
+                            <p class="cl-card-sub">Select an area to see each question and response.</p>
+                        </div>
+                    </div>
+                    <div class="cl-rows-head area-grid"><div>Thematic area</div><div>Score</div><div>Points</div><div>Level</div><div></div></div>
+                    <div id="thematicScoresContainer">
+                        <div class="cl-row"><div class="cl-skel" style="height:18px"></div></div>
+                        <div class="cl-row"><div class="cl-skel" style="height:18px"></div></div>
+                    </div>
+                </section>
+
+                <!-- Items scored No -->
+                <section class="cl-card">
+                    <div class="cl-card-head">
+                        <div>
+                            <h2 class="cl-card-title">Items to improve</h2>
+                            <p class="cl-card-sub">Questions answered No, critical items first.</p>
+                        </div>
+                        <span class="cl-chip-count" id="noCount">0</span>
+                    </div>
+                    <div class="miss-list" id="noResponses"></div>
+                </section>
+
+                <!-- Full response list for print -->
+                <section class="cl-card print-only" id="printResponses"></section>
             </div>
-        </div>
         </main>
     </div>
+</div>
 
-    <script src="event-logger.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="navigation.js"></script>
-    <script src="view-assessment.js"></script>
+<script src="event-logger.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="navigation.js"></script>
+<script src="view-assessment.js"></script>
 </body>
 </html>
-

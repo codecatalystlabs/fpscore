@@ -3,578 +3,534 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Users - Family Planning Score Tool</title>
+    <title>Users · Integrated RH Tools</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="moh-theme.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="clinical.css" rel="stylesheet">
+    <style>
+        .u-roles { display: flex; flex-wrap: wrap; gap: 4px; }
+        .u-scope { color: var(--cl-ink-2); font-size: 13px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .u-email { color: var(--cl-muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .u-actions { display: flex; justify-content: flex-end; gap: 4px; }
+        .role-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-height: 220px; overflow: auto; padding: 2px; }
+        .role-check { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--cl-line); border-radius: 8px; padding: 10px 12px; cursor: pointer; margin: 0; }
+        .role-check:hover { border-color: var(--cl-green); background: var(--cl-green-25); }
+        .role-check:has(input:checked) { border-color: var(--cl-green); background: var(--cl-green-25); }
+        .role-check .form-check-input { margin: 2px 0 0; flex: none; }
+        .role-check b { font-size: 14px; font-weight: 600; display: block; }
+        .role-check small { font-size: 12px; color: var(--cl-faint); display: block; }
+        .area-list { display: flex; flex-direction: column; gap: 8px; }
+        .area-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--cl-line); border-radius: 8px; padding: 8px 8px 8px 12px; background: var(--cl-subtle); }
+        .area-item .lvl { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--cl-faint); }
+        .area-item .path { font-size: 14px; font-weight: 500; }
+        .form-section { display: flex; flex-direction: column; gap: 12px; }
+        .form-section + .form-section { border-top: 1px solid var(--cl-line-2); padding-top: 20px; }
+        .form-section-title { font-size: 15px; font-weight: 600; margin: 0; }
+        @media (max-width: 600px) { .role-checks { grid-template-columns: minmax(0, 1fr); } }
+    </style>
 </head>
-<body class="moh-body">
-    <header class="moh-topbar">
-        <a class="moh-brand" href="tools.html">
-            <div class="moh-brand-mark"><i class="bi bi-shield-check"></i></div>
-            <div class="moh-brand-text">
-                <div class="eyebrow">Integrated Tools</div>
-                <div class="title">Ministry of Health</div>
+<body class="cl">
+<div class="cl-app">
+    <header class="cl-topbar" data-shell="topbar"></header>
+    <div class="cl-frame">
+        <aside class="cl-sidebar" data-shell="sidebar"></aside>
+        <main class="cl-main">
+            <div class="cl-page">
+                <div class="cl-page-head">
+                    <div>
+                        <div class="cl-crumb">Administration / Users</div>
+                        <h1 class="cl-title">Users<span class="count" id="usersCount"></span></h1>
+                        <p class="cl-sub">Manage accounts, role assignments and the geographic areas each user can see.</p>
+                    </div>
+                    <div class="cl-actions">
+                        <button class="cl-btn cl-btn-primary" onclick="openUserModal()"><i class="ti ti-plus"></i>New User</button>
+                    </div>
+                </div>
+
+                <div class="cl-stats">
+                    <div class="cl-stat"><div class="k"><i class="ti ti-users"></i>Total users</div><div class="v" id="statTotal">—</div></div>
+                    <div class="cl-stat"><div class="k"><i class="ti ti-circle-check"></i>Active</div><div class="v" id="statActive">—</div></div>
+                    <div class="cl-stat"><div class="k"><i class="ti ti-player-pause"></i>Inactive</div><div class="v" id="statInactive">—</div></div>
+                    <div class="cl-stat"><div class="k"><i class="ti ti-alert-triangle"></i>No role assigned</div><div class="v" id="statNoRole">—</div><div class="d">Cannot use any tool</div></div>
+                </div>
+
+                <section class="cl-card flush">
+                    <div class="cl-toolbar">
+                        <label class="cl-search"><i class="ti ti-search"></i><input type="search" id="userSearch" placeholder="Search name or email" aria-label="Search users"></label>
+                        <select id="statusFilter" class="form-select" aria-label="Status">
+                            <option value="">All statuses</option>
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                        </select>
+                        <select id="roleFilter" class="form-select" aria-label="Role">
+                            <option value="">All roles</option>
+                        </select>
+                        <span class="spacer"></span>
+                        <span class="cl-card-meta" id="shownCount"></span>
+                    </div>
+                    <div class="cl-table-wrap">
+                        <table class="cl-table">
+                            <thead>
+                            <tr><th>User</th><th>Roles</th><th>Scope</th><th>Status</th><th>Created</th><th style="text-align:right">Actions</th></tr>
+                            </thead>
+                            <tbody id="usersBody">
+                            <tr><td colspan="6"><div class="cl-loading"><span class="cl-spinner"></span>Loading users…</div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
             </div>
-        </a>
-        <div class="moh-topbar-actions">
-            <a class="moh-btn moh-btn-ghost" href="tools.html"><i class="bi bi-grid"></i> All tools</a>
-            <button type="button" class="moh-btn moh-btn-ghost" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
-        </div>
-    </header>
-    <div class="moh-layout">
-        <aside class="moh-sidebar">
-            <div class="nav-heading">Navigation</div>
-            <div id="navigationItems"></div>
-        </aside>
-        <main class="moh-main">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div class="moh-hero mb-0 flex-grow-1 me-3">
-                        <h1 class="h5 mb-0" style="color:var(--moh-green-dark)">Users</h1>
-                    </div>
-                    <button class="btn btn-primary" onclick="openUserModal()"><i class="bi bi-plus"></i> New User</button>
-                </div>
-                <div class="moh-card">
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table table-hover">
-                                <thead>
-                                <tr><th>Name</th><th>Email</th><th>Status</th><th>Created</th><th style="width:140px">Actions</th></tr>
-                                </thead>
-                                <tbody id="usersBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- User Modal -->
-                <div class="modal fade" id="userModal" tabindex="-1">
-                    <div class="modal-dialog modal-lg">
-                        <div class="modal-content">
-                            <div class="modal-header">
-                                <h5 class="modal-title" id="userModalTitle">New User</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                            </div>
-                            <div class="modal-body">
-                                <form id="userForm">
-                                    <input type="hidden" id="userId">
-                                    <div class="row g-3">
-                                        <div class="col-md-6">
-                                            <label class="form-label">Name</label>
-                                            <input type="text" id="name" class="form-control" required>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label">Email</label>
-                                            <input type="email" id="email" class="form-control" required>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label">Password</label>
-                                            <input type="password" id="password" class="form-control" placeholder="Set/Change password">
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label">Active</label>
-                                            <select id="isActive" class="form-select"><option value="true">Active</option><option value="false">Inactive</option></select>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label">Roles</label>
-                                            <div class="row">
-                                                <div class="col-5">
-                                                    <label class="small text-muted">Available Roles</label>
-                                                    <select id="availableRoles" class="form-select" size="5" multiple></select>
-                                                </div>
-                                                <div class="col-2 d-flex flex-column justify-content-center align-items-center">
-                                                    <button type="button" class="btn btn-sm btn-outline-primary mb-2" onclick="addRole()" title="Add selected role">
-                                                        <i class="bi bi-arrow-right"></i>
-                                                    </button>
-                                                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRole()" title="Remove selected role">
-                                                        <i class="bi bi-arrow-left"></i>
-                                                    </button>
-                                                </div>
-                                                <div class="col-5">
-                                                    <label class="small text-muted">Selected Roles</label>
-                                                    <select id="selectedRoles" class="form-select" size="5" multiple></select>
-                                                </div>
-                                            </div>
-                                            <input type="hidden" id="roleIds" name="roleIds">
-                                        </div>
-                                        <div class="col-md-12">
-                                            <label class="form-label">Admin Areas (add multiple)</label>
-                                            <div class="row g-2 mb-2">
-                                                <div class="col-md-3">
-                                                    <select class="form-select form-select-sm" id="areaRegion">
-                                                        <option value="">Select Region</option>
-                                                    </select>
-                                                </div>
-                                                <div class="col-md-3">
-                                                    <select class="form-select form-select-sm" id="areaDistrict" disabled>
-                                                        <option value="">Select District</option>
-                                                    </select>
-                                                </div>
-                                                <div class="col-md-3">
-                                                    <select class="form-select form-select-sm" id="areaSubcounty" disabled>
-                                                        <option value="">Select Subcounty</option>
-                                                    </select>
-                                                </div>
-                                                <div class="col-md-3">
-                                                    <select class="form-select form-select-sm" id="areaFacility" disabled>
-                                                        <option value="">Select Facility</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                            <button class="btn btn-outline-secondary btn-sm" type="button" onclick="addArea()">
-                                                <i class="bi bi-plus"></i> Add Area
-                                            </button>
-                                            <ul class="list-group mt-2" id="areasList"></ul>
-                                        </div>
-                                    </div>
-                                </form>
-                            </div>
-                            <div class="modal-footer">
-                                <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                                <button class="btn btn-primary" onclick="saveUser()">Save</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
         </main>
     </div>
+</div>
 
-    <script src="event-logger.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script>document.body.setAttribute('data-nav-tool', sessionStorage.getItem('active_tool') || 'proficiency');</script>
-    <script src="navigation.js"></script>
-    <script>
-        const API_BASE = '/api';
-        let userModal;
-        let currentAreas = [];
+<!-- User Modal -->
+<div class="modal fade" id="userModal" tabindex="-1" aria-labelledby="userModalTitle">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <div class="cl-crumb">Administration / Users</div>
+                    <h5 class="modal-title" id="userModalTitle">New User</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="userForm" class="cl-stack lg" onsubmit="event.preventDefault(); saveUser();">
+                    <input type="hidden" id="userId">
+                    <div class="form-section">
+                        <h6 class="form-section-title">Account</h6>
+                        <div class="cl-form-grid c2">
+                            <div class="cl-field">
+                                <label class="cl-label" for="name">Name <span class="req">*</span></label>
+                                <input type="text" id="name" class="form-control" required>
+                            </div>
+                            <div class="cl-field">
+                                <label class="cl-label" for="email">Email <span class="req">*</span></label>
+                                <input type="email" id="email" class="form-control" required>
+                            </div>
+                            <div class="cl-field">
+                                <label class="cl-label" for="password">Password</label>
+                                <input type="password" id="password" class="form-control" placeholder="Set or change password" autocomplete="new-password">
+                                <p class="cl-help" id="passwordHelp">Required for new accounts.</p>
+                            </div>
+                            <div class="cl-field">
+                                <label class="cl-label" for="isActive">Status</label>
+                                <select id="isActive" class="form-select"><option value="true">Active</option><option value="false">Inactive</option></select>
+                            </div>
+                        </div>
+                    </div>
 
-        function getAuthHeaders() { return {'Authorization': 'Bearer ' + localStorage.getItem('token'), 'Content-Type': 'application/json'}; }
-        function logout() { localStorage.clear(); window.location.href='/'; }
+                    <div class="form-section">
+                        <div class="cl-between">
+                            <h6 class="form-section-title">Roles</h6>
+                            <span class="cl-card-meta" id="roleCount">0 selected</span>
+                        </div>
+                        <div class="role-checks" id="roleChecks"></div>
+                        <input type="hidden" id="roleIds" name="roleIds">
+                    </div>
 
-        let isLoadingUsers = false;
-        async function loadUsers() {
-            // Prevent concurrent calls
-            if (isLoadingUsers) {
-                return;
-            }
-            
-            isLoadingUsers = true;
-            try {
-                const resp = await fetch(`${API_BASE}/users`, {headers: getAuthHeaders()});
-                const data = await resp.json();
-                
-                // Deduplicate users by id
-                const seenIds = new Set();
-                const uniqueUsers = data.filter(u => {
-                    if (seenIds.has(u.id)) {
-                        return false;
-                    }
-                    seenIds.add(u.id);
-                    return true;
-                });
-                
-                const tbody = document.getElementById('usersBody');
-                tbody.innerHTML = uniqueUsers.map(u=>`<tr>
-                    <td>${u.name}</td>
-                    <td>${u.email}</td>
-                    <td><span class="badge ${u.isActive ? 'bg-success' : 'bg-secondary'}">${u.isActive?'Active':'Inactive'}</span></td>
-                    <td>${new Date(u.createdAt).toLocaleDateString()}</td>
-                    <td>
-                        <button class="btn btn-sm btn-outline-primary me-1" onclick="editUser(${u.id})"><i class="bi bi-pencil"></i></button>
-                        <button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${u.id})"><i class="bi bi-trash"></i></button>
-                    </td>
-                </tr>`).join('');
-            } finally {
-                isLoadingUsers = false;
-            }
+                    <div class="form-section">
+                        <div class="cl-stack" style="gap:2px">
+                            <h6 class="form-section-title">Admin areas</h6>
+                            <p class="cl-help">Non-admin users only see data inside these areas. Pick down to the level you need, then add. A user with no areas sees nothing.</p>
+                        </div>
+                        <div class="cl-form-grid">
+                            <div class="cl-field">
+                                <label class="cl-label" for="areaRegion">Region</label>
+                                <select class="form-select" id="areaRegion"><option value="">Select Region</option></select>
+                            </div>
+                            <div class="cl-field">
+                                <label class="cl-label" for="areaDistrict">District</label>
+                                <select class="form-select" id="areaDistrict" disabled><option value="">Select District</option></select>
+                            </div>
+                            <div class="cl-field">
+                                <label class="cl-label" for="areaSubcounty">Subcounty</label>
+                                <select class="form-select" id="areaSubcounty" disabled><option value="">Select Subcounty</option></select>
+                            </div>
+                            <div class="cl-field">
+                                <label class="cl-label" for="areaFacility">Facility</label>
+                                <select class="form-select" id="areaFacility" disabled><option value="">Select Facility</option></select>
+                            </div>
+                        </div>
+                        <div><button class="cl-btn cl-btn-outline cl-btn-sm" type="button" onclick="addArea()"><i class="ti ti-plus"></i>Add area</button></div>
+                        <div class="area-list" id="areasList"></div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="cl-btn cl-btn-ghost" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="cl-btn cl-btn-primary" id="saveUserBtn" onclick="saveUser()">Save user</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="event-logger.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="navigation.js"></script>
+<script>
+    const API_BASE = '/api';
+    const LEVEL_LABEL = { region: 'Region', district: 'District', subcounty: 'Subcounty', facility: 'Facility' };
+    let userModal;
+    let allUsers = [];
+    let allRoles = [];
+    let currentAreas = [];
+    const userDetails = {};      // id -> { roles, adminAreas }
+    const geoCache = {};         // url -> Promise<list>
+
+    // ------------------------------------------------------------ geography helpers
+    function geoList(url) {
+        if (!geoCache[url]) geoCache[url] = CL.api(url).then(d => Array.isArray(d) ? d : []).catch(() => []);
+        return geoCache[url];
+    }
+    async function geoName(url, id) {
+        const list = await geoList(url);
+        const hit = list.find(x => x.id === id);
+        return hit ? hit.name : null;
+    }
+    function areaLevel(a) {
+        return a.facilityId ? 'facility' : a.subcountyId ? 'subcounty' : a.districtId ? 'district' : 'region';
+    }
+    // Resolves "Region › District › …" for an area using cached hierarchy lookups
+    async function resolveArea(a) {
+        const parts = [];
+        if (a.regionId) parts.push(await geoName(`${API_BASE}/regions`, a.regionId) || `Region ${a.regionId}`);
+        if (a.districtId) parts.push((a.regionId && await geoName(`${API_BASE}/districts/${a.regionId}`, a.districtId)) || `District ${a.districtId}`);
+        if (a.subcountyId) parts.push((a.districtId && await geoName(`${API_BASE}/subcounties/${a.districtId}`, a.subcountyId)) || `Subcounty ${a.subcountyId}`);
+        if (a.facilityId) parts.push((a.subcountyId && await geoName(`${API_BASE}/facilities/${a.subcountyId}`, a.facilityId)) || `Facility ${a.facilityId}`);
+        return { level: areaLevel(a), path: parts, name: parts[parts.length - 1] || 'Area' };
+    }
+    function isAdminRole(r) { return /admin/i.test(r.name || ''); }
+
+    // ------------------------------------------------------------ list
+    let isLoadingUsers = false;
+    async function loadUsers() {
+        if (isLoadingUsers) return;
+        isLoadingUsers = true;
+        const tbody = document.getElementById('usersBody');
+        tbody.innerHTML = `<tr><td colspan="6">${CL.loading('Loading users…')}</td></tr>`;
+        try {
+            const data = await CL.api(`${API_BASE}/users`);
+            const seen = new Set();
+            allUsers = (Array.isArray(data) ? data : []).filter(u => !seen.has(u.id) && seen.add(u.id));
+            renderStats();
+            renderUsers();
+            loadUserDetails();
+        } catch (e) {
+            tbody.innerHTML = `<tr><td colspan="6"><div class="alert alert-danger m-3">Failed to load users: ${CL.esc(e.message)}</div></td></tr>`;
+        } finally {
+            isLoadingUsers = false;
         }
+    }
 
-        async function openUserModal() {
-            document.getElementById('userForm').reset();
-            document.getElementById('userId').value = '';
-            document.getElementById('userModalTitle').textContent = 'New User';
-            currentAreas = [];
-            document.getElementById('areasList').innerHTML = '';
-            // Clear selected roles
-            document.getElementById('selectedRoles').innerHTML = '';
-            document.getElementById('roleIds').value = '';
-            await loadRolesAndAreas();
-            userModal = new bootstrap.Modal(document.getElementById('userModal'));
-            userModal.show();
-        }
-
-        async function editUser(id) {
-            const resp = await fetch(`${API_BASE}/users/${id}`, {headers: getAuthHeaders()});
-            const data = await resp.json();
-            const u = data.user || data;
-            document.getElementById('userId').value = u.id;
-            document.getElementById('name').value = u.name;
-            document.getElementById('email').value = u.email;
-            document.getElementById('isActive').value = u.isActive ? 'true' : 'false';
-            await loadRolesAndAreas();
-            // Move existing roles to selected list
-            if (data.roles && data.roles.length > 0) {
-                const available = document.getElementById('availableRoles');
-                const selected = document.getElementById('selectedRoles');
-                data.roles.forEach(r => {
-                    // Find and move from available to selected
-                    const opt = Array.from(available.options).find(o => parseInt(o.value) === r.id);
-                    if (opt) {
-                        const newOpt = document.createElement('option');
-                        newOpt.value = opt.value;
-                        newOpt.textContent = opt.textContent;
-                        newOpt.dataset.name = opt.dataset.name;
-                        selected.appendChild(newOpt);
-                        opt.remove();
-                    }
-                });
-                updateRoleIds();
-            }
-            // Set existing admin areas - need to load hierarchy data for display
-            currentAreas = (data.adminAreas || []).map(area => ({
-                regionId: area.regionId || null,
-                districtId: area.districtId || null,
-                subcountyId: area.subcountyId || null,
-                facilityId: area.facilityId || null
-            }));
-            
-            // Load subcounties and facilities for existing areas if needed
-            for (const area of currentAreas) {
-                if (area.districtId && !document.getElementById('areaDistrict').querySelector(`option[value="${area.districtId}"]`)) {
-                    // Need to load districts for the region
-                    const regionId = area.regionId;
-                    if (regionId) {
-                        const districts = await fetch(`${API_BASE}/districts/${regionId}`, {headers: getAuthHeaders()}).then(r=>r.json());
-                        districts.forEach(d => {
-                            if (!document.getElementById('areaDistrict').querySelector(`option[value="${d.id}"]`)) {
-                                const opt = document.createElement('option');
-                                opt.value = d.id;
-                                opt.textContent = d.name;
-                                document.getElementById('areaDistrict').appendChild(opt);
-                            }
-                        });
-                    }
+    // GET /api/users has no roles/areas, so fetch details per user (a few at a time) and fill rows in.
+    async function loadUserDetails() {
+        const queue = allUsers.filter(u => !userDetails[u.id]).map(u => u.id);
+        const worker = async () => {
+            while (queue.length) {
+                const id = queue.shift();
+                try {
+                    const d = await CL.api(`${API_BASE}/users/${id}`);
+                    userDetails[id] = { roles: d.roles || [], adminAreas: d.adminAreas || [] };
+                } catch (e) {
+                    userDetails[id] = { roles: [], adminAreas: [], failed: true };
                 }
-                if (area.subcountyId && !document.getElementById('areaSubcounty').querySelector(`option[value="${area.subcountyId}"]`)) {
-                    // Need to load subcounties for the district
-                    const districtId = area.districtId;
-                    if (districtId) {
-                        const subcounties = await fetch(`${API_BASE}/subcounties/${districtId}`, {headers: getAuthHeaders()}).then(r=>r.json());
-                        subcounties.forEach(s => {
-                            if (!document.getElementById('areaSubcounty').querySelector(`option[value="${s.id}"]`)) {
-                                const opt = document.createElement('option');
-                                opt.value = s.id;
-                                opt.textContent = s.name;
-                                document.getElementById('areaSubcounty').appendChild(opt);
-                            }
-                        });
-                    }
-                }
-                if (area.facilityId && !document.getElementById('areaFacility').querySelector(`option[value="${area.facilityId}"]`)) {
-                    // Need to load facilities for the subcounty
-                    const subcountyId = area.subcountyId;
-                    if (subcountyId) {
-                        const facilities = await fetch(`${API_BASE}/facilities/${subcountyId}`, {headers: getAuthHeaders()}).then(r=>r.json());
-                        facilities.forEach(f => {
-                            if (!document.getElementById('areaFacility').querySelector(`option[value="${f.id}"]`)) {
-                                const opt = document.createElement('option');
-                                opt.value = f.id;
-                                opt.textContent = f.name;
-                                document.getElementById('areaFacility').appendChild(opt);
-                            }
-                        });
-                    }
-                }
+                updateRowDetails(id);
             }
-            
-            updateAreasList();
-            userModal = new bootstrap.Modal(document.getElementById('userModal'));
-            userModal.show();
-        }
+            renderStats();
+        };
+        await Promise.all(Array.from({ length: 6 }, worker));
+        renderStats();
+        if (document.getElementById('roleFilter').value) renderUsers();
+    }
 
-        async function loadRolesAndAreas() {
-            const [roles, regions] = await Promise.all([
-                fetch(`${API_BASE}/roles`, {headers: getAuthHeaders()}).then(r=>r.json()),
-                fetch(`${API_BASE}/regions`, {headers: getAuthHeaders()}).then(r=>r.json())
-            ]);
-            // Clear and populate available roles
-            const availableRoles = document.getElementById('availableRoles');
-            const selectedRoles = document.getElementById('selectedRoles');
-            availableRoles.innerHTML = '';
-            selectedRoles.innerHTML = '';
-            roles.forEach(r => {
-                const opt = document.createElement('option');
-                opt.value = r.id;
-                opt.textContent = r.name;
-                opt.dataset.name = r.name;
-                availableRoles.appendChild(opt);
-            });
-            // Populate regions
-            const regionSelect = document.getElementById('areaRegion');
-            regionSelect.innerHTML = '<option value="">Region</option>';
-            regions.forEach(r => {
-                const opt = document.createElement('option');
-                opt.value = r.id;
-                opt.textContent = r.name;
-                regionSelect.appendChild(opt);
-            });
-        }
+    function renderStats() {
+        const active = allUsers.filter(u => u.isActive).length;
+        document.getElementById('usersCount').textContent = allUsers.length.toLocaleString();
+        document.getElementById('statTotal').textContent = allUsers.length.toLocaleString();
+        document.getElementById('statActive').textContent = active.toLocaleString();
+        document.getElementById('statInactive').textContent = (allUsers.length - active).toLocaleString();
+        const loaded = allUsers.filter(u => userDetails[u.id]);
+        document.getElementById('statNoRole').textContent = loaded.length < allUsers.length ? '…'
+            : loaded.filter(u => !userDetails[u.id].roles.length).length.toLocaleString();
+    }
 
-        function addRole() {
-            const available = document.getElementById('availableRoles');
-            const selected = document.getElementById('selectedRoles');
-            const selectedOptions = Array.from(available.selectedOptions);
-            selectedOptions.forEach(opt => {
-                // Check if not already in selected
-                const exists = Array.from(selected.options).some(o => o.value === opt.value);
-                if (!exists) {
-                    const newOpt = document.createElement('option');
-                    newOpt.value = opt.value;
-                    newOpt.textContent = opt.textContent;
-                    newOpt.dataset.name = opt.dataset.name;
-                    selected.appendChild(newOpt);
-                }
-                opt.remove();
-            });
-            updateRoleIds();
-        }
-
-        function removeRole() {
-            const available = document.getElementById('availableRoles');
-            const selected = document.getElementById('selectedRoles');
-            const selectedOptions = Array.from(selected.selectedOptions);
-            selectedOptions.forEach(opt => {
-                const newOpt = document.createElement('option');
-                newOpt.value = opt.value;
-                newOpt.textContent = opt.textContent;
-                newOpt.dataset.name = opt.dataset.name;
-                available.appendChild(newOpt);
-                opt.remove();
-            });
-            updateRoleIds();
-        }
-
-        function updateRoleIds() {
-            const selected = document.getElementById('selectedRoles');
-            const roleIds = Array.from(selected.options).map(o => parseInt(o.value));
-            document.getElementById('roleIds').value = roleIds.join(',');
-        }
-
-        // Setup cascading dropdowns for admin areas
-        document.getElementById('areaRegion').addEventListener('change', async function(){
-            const regionId = this.value;
-            const districtSel = document.getElementById('areaDistrict');
-            const subcountySel = document.getElementById('areaSubcounty');
-            const facilitySel = document.getElementById('areaFacility');
-            
-            if (!regionId) {
-                districtSel.innerHTML = '<option value="">Select District</option>';
-                districtSel.disabled = true;
-                subcountySel.innerHTML = '<option value="">Select Subcounty</option>';
-                subcountySel.disabled = true;
-                facilitySel.innerHTML = '<option value="">Select Facility</option>';
-                facilitySel.disabled = true;
-                return;
+    function filteredUsers() {
+        const q = document.getElementById('userSearch').value.trim().toLowerCase();
+        const status = document.getElementById('statusFilter').value;
+        const role = document.getElementById('roleFilter').value;
+        return allUsers.filter(u => {
+            if (q && !((u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q))) return false;
+            if (status === 'active' && !u.isActive) return false;
+            if (status === 'inactive' && u.isActive) return false;
+            if (role) {
+                const d = userDetails[u.id];
+                if (!d || !d.roles.some(r => String(r.id) === role)) return false;
             }
-            
-            const districts = await fetch(`${API_BASE}/districts/${regionId}`, {headers: getAuthHeaders()}).then(r=>r.json());
-            districtSel.innerHTML = '<option value="">Select District</option>';
-            districts.forEach(d => {
-                const o = document.createElement('option');
-                o.value = d.id;
-                o.textContent = d.name;
-                districtSel.appendChild(o);
-            });
-            districtSel.disabled = false;
-            
-            // Reset child dropdowns
-            subcountySel.innerHTML = '<option value="">Select Subcounty</option>';
-            subcountySel.disabled = true;
-            facilitySel.innerHTML = '<option value="">Select Facility</option>';
-            facilitySel.disabled = true;
+            return true;
         });
+    }
 
-        document.getElementById('areaDistrict').addEventListener('change', async function(){
-            const districtId = this.value;
-            const subcountySel = document.getElementById('areaSubcounty');
-            const facilitySel = document.getElementById('areaFacility');
-            
-            if (!districtId) {
-                subcountySel.innerHTML = '<option value="">Select Subcounty</option>';
-                subcountySel.disabled = true;
-                facilitySel.innerHTML = '<option value="">Select Facility</option>';
-                facilitySel.disabled = true;
-                return;
-            }
-            
-            const subcounties = await fetch(`${API_BASE}/subcounties/${districtId}`, {headers: getAuthHeaders()}).then(r=>r.json());
-            subcountySel.innerHTML = '<option value="">Select Subcounty</option>';
-            subcounties.forEach(s => {
-                const o = document.createElement('option');
-                o.value = s.id;
-                o.textContent = s.name;
-                subcountySel.appendChild(o);
-            });
-            subcountySel.disabled = false;
-            
-            // Reset facility dropdown
-            facilitySel.innerHTML = '<option value="">Select Facility</option>';
-            facilitySel.disabled = true;
-        });
-
-        document.getElementById('areaSubcounty').addEventListener('change', async function(){
-            const subcountyId = this.value;
-            const facilitySel = document.getElementById('areaFacility');
-            
-            if (!subcountyId) {
-                facilitySel.innerHTML = '<option value="">Select Facility</option>';
-                facilitySel.disabled = true;
-                return;
-            }
-            
-            const facilities = await fetch(`${API_BASE}/facilities/${subcountyId}`, {headers: getAuthHeaders()}).then(r=>r.json());
-            facilitySel.innerHTML = '<option value="">Select Facility</option>';
-            facilities.forEach(f => {
-                const o = document.createElement('option');
-                o.value = f.id;
-                o.textContent = f.name;
-                facilitySel.appendChild(o);
-            });
-            facilitySel.disabled = false;
-        });
-
-        function updateAreasList() {
-            const areasList = document.getElementById('areasList');
-            areasList.innerHTML = '';
-            currentAreas.forEach((area, idx) => {
-                const li = document.createElement('li');
-                li.className = 'list-group-item d-flex justify-content-between align-items-center';
-                let text = '';
-                if (area.facilityId) {
-                    const fOpt = document.getElementById('areaFacility').querySelector(`option[value="${area.facilityId}"]`);
-                    text = fOpt ? fOpt.textContent : `Facility ${area.facilityId}`;
-                } else if (area.subcountyId) {
-                    const sOpt = document.getElementById('areaSubcounty').querySelector(`option[value="${area.subcountyId}"]`);
-                    text = sOpt ? sOpt.textContent : `Subcounty ${area.subcountyId}`;
-                } else if (area.districtId) {
-                    const dOpt = document.getElementById('areaDistrict').querySelector(`option[value="${area.districtId}"]`);
-                    text = dOpt ? dOpt.textContent : `District ${area.districtId}`;
-                } else if (area.regionId) {
-                    const rOpt = document.getElementById('areaRegion').querySelector(`option[value="${area.regionId}"]`);
-                    text = rOpt ? rOpt.textContent : `Region ${area.regionId}`;
-                }
-                li.textContent = text || 'Area';
-                const btn = document.createElement('button');
-                btn.className = 'btn btn-sm btn-outline-danger';
-                btn.textContent = 'Remove';
-                btn.onclick = () => {
-                    currentAreas.splice(idx, 1);
-                    updateAreasList();
-                };
-                li.appendChild(btn);
-                areasList.appendChild(li);
-            });
+    function renderUsers() {
+        const tbody = document.getElementById('usersBody');
+        const list = filteredUsers();
+        document.getElementById('shownCount').textContent = list.length === allUsers.length
+            ? `${allUsers.length} users` : `${list.length} of ${allUsers.length} users`;
+        if (!list.length) {
+            tbody.innerHTML = `<tr><td colspan="6">${CL.empty(allUsers.length ? 'No users match these filters' : 'No users yet', allUsers.length ? 'Try a different search or clear the filters.' : 'Create the first account with New User.', 'ti-users')}</td></tr>`;
+            return;
         }
+        tbody.innerHTML = list.map(u => `
+            <tr data-id="${u.id}">
+                <td><div class="cl-cell-main"><span class="cl-avatar soft">${CL.esc(CL.initials(u.name || u.email))}</span><div style="min-width:0"><div class="t">${CL.esc(u.name)}</div><div class="s u-email" title="${CL.esc(u.email)}">${CL.esc(u.email)}</div></div></div></td>
+                <td data-cell="roles"><span class="cl-skel" style="display:inline-block;width:80px"></span></td>
+                <td data-cell="scope"><span class="cl-skel" style="display:inline-block;width:110px"></span></td>
+                <td>${u.isActive ? '<span class="cl-pill good">Active</span>' : '<span class="cl-pill">Inactive</span>'}</td>
+                <td class="muted num" style="text-align:left">${CL.fmtDate(u.createdAt)}</td>
+                <td><div class="u-actions">
+                    <button class="cl-icon-btn" title="Edit user" aria-label="Edit ${CL.esc(u.name)}" onclick="editUser(${u.id})"><i class="ti ti-pencil"></i></button>
+                    <button class="cl-icon-btn danger" title="Delete user" aria-label="Delete ${CL.esc(u.name)}" onclick="deleteUser(${u.id})"><i class="ti ti-trash"></i></button>
+                </div></td>
+            </tr>`).join('');
+        list.forEach(u => { if (userDetails[u.id]) updateRowDetails(u.id); });
+    }
 
-        function addArea() {
-            const r = document.getElementById('areaRegion').value;
-            const d = document.getElementById('areaDistrict').value;
-            const s = document.getElementById('areaSubcounty').value;
-            const f = document.getElementById('areaFacility').value;
-            
-            // Must have at least one level selected
-            if (!r && !d && !s && !f) {
-                alert('Please select at least one administrative area');
-                return;
-            }
-            
-            // Determine the highest level selected
-            const area = {
-                regionId: r ? parseInt(r) : null,
-                districtId: d ? parseInt(d) : null,
-                subcountyId: s ? parseInt(s) : null,
-                facilityId: f ? parseInt(f) : null
-            };
-            
-            // Only keep the highest level - if facility is selected, only keep facility
-            // If subcounty is selected, only keep subcounty and above, etc.
-            if (area.facilityId) {
-                // Facility level - keep all hierarchy
-            } else if (area.subcountyId) {
-                // Subcounty level - remove facility
-                area.facilityId = null;
-            } else if (area.districtId) {
-                // District level - remove subcounty and facility
-                area.subcountyId = null;
-                area.facilityId = null;
-            } else if (area.regionId) {
-                // Region level - remove district, subcounty, and facility
-                area.districtId = null;
-                area.subcountyId = null;
-                area.facilityId = null;
-            }
-            
-            currentAreas.push(area);
-            updateAreasList();
-            
-            // Reset dropdowns
-            document.getElementById('areaRegion').value = '';
-            document.getElementById('areaDistrict').innerHTML = '<option value="">Select District</option>';
-            document.getElementById('areaDistrict').disabled = true;
-            document.getElementById('areaSubcounty').innerHTML = '<option value="">Select Subcounty</option>';
-            document.getElementById('areaSubcounty').disabled = true;
-            document.getElementById('areaFacility').innerHTML = '<option value="">Select Facility</option>';
-            document.getElementById('areaFacility').disabled = true;
+    async function updateRowDetails(id) {
+        const row = document.querySelector(`#usersBody tr[data-id="${id}"]`);
+        const d = userDetails[id];
+        if (!row || !d) return;
+        const rolesCell = row.querySelector('[data-cell="roles"]');
+        const scopeCell = row.querySelector('[data-cell="scope"]');
+        if (d.failed) { rolesCell.innerHTML = scopeCell.innerHTML = '<span class="text-faint">—</span>'; return; }
+        rolesCell.innerHTML = d.roles.length
+            ? `<div class="u-roles">${d.roles.map(r => `<span class="cl-pill nodot sm ${isAdminRole(r) ? 'brand' : ''}">${CL.esc(r.name)}</span>`).join('')}</div>`
+            : '<span class="cl-pill warn sm">No role</span>';
+
+        if (d.roles.some(isAdminRole)) { scopeCell.innerHTML = '<span class="u-scope"><i class="ti ti-world me-1"></i>All areas</span>'; return; }
+        if (!d.adminAreas.length) { scopeCell.innerHTML = '<span class="text-faint" style="font-size:13px">No areas assigned</span>'; return; }
+        const first = await resolveArea(d.adminAreas[0]);
+        const more = d.adminAreas.length - 1;
+        const title = first.path.join(' › ');
+        scopeCell.innerHTML = `<div class="u-scope" title="${CL.esc(title)}"><span class="text-faint">${LEVEL_LABEL[first.level]}:</span> ${CL.esc(first.name)}${more ? ` <span class="text-faint">+${more} more</span>` : ''}</div>`;
+    }
+
+    // ------------------------------------------------------------ form
+    async function loadRolesAndAreas() {
+        const [roles, regions] = await Promise.all([
+            CL.api(`${API_BASE}/roles`).catch(() => []),
+            geoList(`${API_BASE}/regions`)
+        ]);
+        allRoles = Array.isArray(roles) ? roles : [];
+        renderRoleChecks([]);
+        const regionSelect = document.getElementById('areaRegion');
+        regionSelect.innerHTML = '<option value="">Select Region</option>' +
+            regions.map(r => `<option value="${r.id}">${CL.esc(r.name)}</option>`).join('');
+        resetAreaSelects('district');
+    }
+
+    function renderRoleChecks(selectedIds) {
+        const box = document.getElementById('roleChecks');
+        if (!allRoles.length) { box.innerHTML = '<p class="cl-help">No roles available.</p>'; updateRoleIds(); return; }
+        box.innerHTML = allRoles.map(r => `
+            <label class="role-check">
+                <input class="form-check-input" type="checkbox" value="${r.id}" ${selectedIds.includes(r.id) ? 'checked' : ''} onchange="updateRoleIds()">
+                <span><b>${CL.esc(r.name)}</b>${r.description ? `<small>${CL.esc(r.description)}</small>` : ''}</span>
+            </label>`).join('');
+        updateRoleIds();
+    }
+
+    function updateRoleIds() {
+        const ids = Array.from(document.querySelectorAll('#roleChecks input:checked')).map(i => parseInt(i.value, 10));
+        document.getElementById('roleIds').value = ids.join(',');
+        document.getElementById('roleCount').textContent = `${ids.length} selected`;
+    }
+
+    function resetForm(title) {
+        document.getElementById('userForm').reset();
+        document.getElementById('userId').value = '';
+        document.getElementById('userModalTitle').textContent = title;
+        currentAreas = [];
+        updateAreasList();
+    }
+
+    function showModal() {
+        userModal = userModal || new bootstrap.Modal(document.getElementById('userModal'));
+        userModal.show();
+    }
+
+    async function openUserModal() {
+        resetForm('New User');
+        document.getElementById('passwordHelp').textContent = 'Required for new accounts.';
+        await loadRolesAndAreas();
+        showModal();
+    }
+
+    async function editUser(id) {
+        let data;
+        try { data = await CL.api(`${API_BASE}/users/${id}`); }
+        catch (e) { CL.toast('Could not load user: ' + e.message, 'bad'); return; }
+        const u = data.user || data;
+        resetForm('Edit User');
+        document.getElementById('passwordHelp').textContent = 'Leave blank to keep the current password.';
+        document.getElementById('userId').value = u.id;
+        document.getElementById('name').value = u.name;
+        document.getElementById('email').value = u.email;
+        document.getElementById('isActive').value = u.isActive ? 'true' : 'false';
+        await loadRolesAndAreas();
+        renderRoleChecks((data.roles || []).map(r => r.id));
+        currentAreas = (data.adminAreas || []).map(area => ({
+            regionId: area.regionId || null,
+            districtId: area.districtId || null,
+            subcountyId: area.subcountyId || null,
+            facilityId: area.facilityId || null
+        }));
+        updateAreasList();
+        showModal();
+    }
+
+    // Cascade: region → district → subcounty → facility
+    const CASCADE = [
+        { id: 'areaRegion', level: 'region', label: 'Select Region' },
+        { id: 'areaDistrict', level: 'district', label: 'Select District', url: v => `${API_BASE}/districts/${v}` },
+        { id: 'areaSubcounty', level: 'subcounty', label: 'Select Subcounty', url: v => `${API_BASE}/subcounties/${v}` },
+        { id: 'areaFacility', level: 'facility', label: 'Select Facility', url: v => `${API_BASE}/facilities/${v}` }
+    ];
+    function resetAreaSelects(fromLevel) {
+        const start = CASCADE.findIndex(c => c.level === fromLevel);
+        CASCADE.slice(start).forEach(c => {
+            const el = document.getElementById(c.id);
+            el.innerHTML = `<option value="">${c.label}</option>`;
+            el.disabled = true;
+        });
+    }
+    CASCADE.slice(0, 3).forEach((c, i) => {
+        document.getElementById(c.id).addEventListener('change', async function () {
+            const next = CASCADE[i + 1];
+            resetAreaSelects(next.level);
+            if (!this.value) return;
+            const items = await geoList(next.url(this.value));
+            const el = document.getElementById(next.id);
+            el.innerHTML = `<option value="">${next.label}</option>` + items.map(x => `<option value="${x.id}">${CL.esc(x.name)}</option>`).join('');
+            el.disabled = false;
+        });
+    });
+
+    async function updateAreasList() {
+        const box = document.getElementById('areasList');
+        if (!currentAreas.length) {
+            box.innerHTML = '<p class="cl-help mb-0"><i class="ti ti-info-circle me-1"></i>No areas assigned yet.</p>';
+            return;
         }
+        const snapshot = currentAreas.slice();
+        const resolved = await Promise.all(snapshot.map(resolveArea));
+        if (snapshot.length !== currentAreas.length || snapshot.some((a, i) => a !== currentAreas[i])) return; // changed meanwhile
+        box.innerHTML = resolved.map((r, idx) => `
+            <div class="area-item">
+                <div class="cl-stack" style="gap:2px;min-width:0">
+                    <span class="lvl">${LEVEL_LABEL[r.level]}</span>
+                    <span class="path">${r.path.map(CL.esc).join(' <span class="text-faint">›</span> ')}</span>
+                </div>
+                <button type="button" class="cl-icon-btn danger" title="Remove area" aria-label="Remove area" onclick="removeArea(${idx})"><i class="ti ti-x"></i></button>
+            </div>`).join('');
+    }
 
-        async function saveUser() {
-            const roleIdsValue = document.getElementById('roleIds').value;
-            const roleIds = roleIdsValue ? roleIdsValue.split(',').map(id => parseInt(id.trim())).filter(id => !isNaN(id)) : [];
-            
-            // Format admin areas to match backend expectations
-            const adminAreas = currentAreas.map(area => ({
-                regionId: area.regionId || null,
-                districtId: area.districtId || null,
-                subcountyId: area.subcountyId || null,
-                facilityId: area.facilityId || null
-            }));
-            
-            const payload = {
-                name: document.getElementById('name').value,
-                email: document.getElementById('email').value,
-                password: document.getElementById('password').value,
-                isActive: document.getElementById('isActive').value === 'true',
-                roleIds: roleIds,
-                adminAreas: adminAreas
-            };
-            
-            console.log('Saving user with payload:', JSON.stringify(payload, null, 2));
-            
-            const id = document.getElementById('userId').value;
-            const method = id ? 'PUT' : 'POST';
-            const url = id ? `${API_BASE}/users/${id}` : `${API_BASE}/users`;
-            const resp = await fetch(url, {method, headers: getAuthHeaders(), body: JSON.stringify(payload)});
-            if (!resp.ok) {
-                const errorText = await resp.text();
-                console.error('Save failed:', errorText);
-                alert('Save failed: ' + errorText);
-                return;
-            }
-            bootstrap.Modal.getInstance(document.getElementById('userModal')).hide();
+    function removeArea(idx) {
+        currentAreas.splice(idx, 1);
+        updateAreasList();
+    }
+
+    function addArea() {
+        const r = document.getElementById('areaRegion').value;
+        const d = document.getElementById('areaDistrict').value;
+        const s = document.getElementById('areaSubcounty').value;
+        const f = document.getElementById('areaFacility').value;
+        if (!r && !d && !s && !f) {
+            CL.toast('Select at least one administrative area.', 'warn');
+            return;
+        }
+        // Keep the full parent chain down to the deepest level selected
+        const area = {
+            regionId: r ? parseInt(r, 10) : null,
+            districtId: d ? parseInt(d, 10) : null,
+            subcountyId: s ? parseInt(s, 10) : null,
+            facilityId: f ? parseInt(f, 10) : null
+        };
+        const dup = currentAreas.some(a => a.regionId === area.regionId && a.districtId === area.districtId &&
+            a.subcountyId === area.subcountyId && a.facilityId === area.facilityId);
+        if (dup) { CL.toast('That area is already assigned.', 'warn'); return; }
+        currentAreas.push(area);
+        updateAreasList();
+        document.getElementById('areaRegion').value = '';
+        resetAreaSelects('district');
+    }
+
+    async function saveUser() {
+        const form = document.getElementById('userForm');
+        if (!form.reportValidity()) return;
+        const id = document.getElementById('userId').value;
+        if (!id && !document.getElementById('password').value) {
+            CL.toast('Set a password for the new account.', 'warn');
+            document.getElementById('password').focus();
+            return;
+        }
+        const roleIdsValue = document.getElementById('roleIds').value;
+        const roleIds = roleIdsValue ? roleIdsValue.split(',').map(x => parseInt(x.trim(), 10)).filter(x => !isNaN(x)) : [];
+        const adminAreas = currentAreas.map(area => ({
+            regionId: area.regionId || null,
+            districtId: area.districtId || null,
+            subcountyId: area.subcountyId || null,
+            facilityId: area.facilityId || null
+        }));
+        const payload = {
+            name: document.getElementById('name').value,
+            email: document.getElementById('email').value,
+            password: document.getElementById('password').value,
+            isActive: document.getElementById('isActive').value === 'true',
+            roleIds: roleIds,
+            adminAreas: adminAreas
+        };
+        const btn = document.getElementById('saveUserBtn');
+        btn.disabled = true;
+        try {
+            await CL.api(id ? `${API_BASE}/users/${id}` : `${API_BASE}/users`, { method: id ? 'PUT' : 'POST', body: payload });
+            userModal.hide();
+            if (id) delete userDetails[id];
+            CL.toast(id ? 'User updated' : 'User created');
             loadUsers();
+        } catch (e) {
+            CL.toast('Save failed: ' + e.message, 'bad');
+        } finally {
+            btn.disabled = false;
         }
+    }
 
-        async function deleteUser(id) {
-            if (!confirm('Delete this user?')) return;
-            const resp = await fetch(`${API_BASE}/users/${id}`, {method:'DELETE', headers: getAuthHeaders()});
-            if (!resp.ok) { alert('Delete failed'); return; }
+    async function deleteUser(id) {
+        const u = allUsers.find(x => x.id === id);
+        if (!confirm(`Delete ${u ? u.name : 'this user'}? This cannot be undone.`)) return;
+        try {
+            await CL.api(`${API_BASE}/users/${id}`, { method: 'DELETE' });
+            delete userDetails[id];
+            CL.toast('User deleted');
             loadUsers();
+        } catch (e) {
+            CL.toast('Delete failed: ' + e.message, 'bad');
         }
+    }
 
-        loadUsers();
-    </script>
+    // ------------------------------------------------------------ init
+    let searchTimer;
+    document.getElementById('userSearch').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderUsers, 150); });
+    document.getElementById('statusFilter').addEventListener('change', renderUsers);
+    document.getElementById('roleFilter').addEventListener('change', renderUsers);
+
+    CL.api(`${API_BASE}/roles`).then(roles => {
+        allRoles = Array.isArray(roles) ? roles : [];
+        document.getElementById('roleFilter').innerHTML = '<option value="">All roles</option>' +
+            allRoles.map(r => `<option value="${r.id}">${CL.esc(r.name)}</option>`).join('');
+    }).catch(() => { document.getElementById('roleFilter').hidden = true; });
+
+    loadUsers();
+</script>
 </body>
 </html>
-
-

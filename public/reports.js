@@ -1,298 +1,339 @@
-sessionStorage.setItem('active_tool', 'proficiency');
+// Reports — filter assessments, preview with summary tiles, export PDF / XLS.
+(function () {
+    'use strict';
+    if (!localStorage.getItem('token')) { window.location.href = '/'; return; }
 
-const API_BASE = '/api';
-let previewRows = [];
-let previewPage = 1;
-const PREVIEW_PAGE_SIZE = 25;
+    const esc = CL.esc;
+    const $ = (id) => document.getElementById(id);
+    const PAGE_SIZE = 25;
 
-if (!localStorage.getItem('token')) window.location.href = '/';
+    let previewRows = [];
+    let previewPage = 1;
+    let sort = { key: 'createdAt', dir: -1 };
+    let urlHealthWorker = null;   // { id, name } when opened as reports.html?healthWorkerId=…
 
-function getAuthHeaders() {
-    return { Authorization: 'Bearer ' + localStorage.getItem('token') };
-}
+    function asList(d) { return Array.isArray(d) ? d : []; }
+    function isRestricted(el) { return el.disabled && el.classList.contains('bg-light'); } // set by admin-restrictions.js
 
-function asList(data) {
-    return Array.isArray(data) ? data : [];
-}
-
-function fillSelect(el, items, placeholder, keepDisabled) {
-    if (!el) return;
-    const list = asList(items);
-    el.innerHTML = `<option value="">${placeholder}</option>`;
-    list.forEach(item => {
-        const opt = document.createElement('option');
-        opt.value = item.id;
-        opt.textContent = item.name || item.fullName || item.full_name || ('#' + item.id);
-        el.appendChild(opt);
-    });
-    el.disabled = !!keepDisabled;
-}
-
-function setDateRangeFromPeriod(period) {
-    const start = document.getElementById('filterStartDate');
-    const end = document.getElementById('filterEndDate');
-    const today = new Date();
-    const iso = d => d.toISOString().slice(0, 10);
-    end.value = iso(today);
-    if (period === '30d') {
-        const s = new Date(today); s.setDate(s.getDate() - 30); start.value = iso(s);
-    } else if (period === '90d') {
-        const s = new Date(today); s.setDate(s.getDate() - 90); start.value = iso(s);
-    } else if (period === 'ytd') {
-        start.value = today.getFullYear() + '-01-01';
-    } else if (period === 'all') {
-        start.value = '';
-        end.value = '';
+    function fillSelect(el, items, placeholder, keepDisabled) {
+        if (!el) return;
+        el.innerHTML = '<option value="">' + esc(placeholder) + '</option>' + asList(items).map(item =>
+            '<option value="' + esc(item.id) + '">' + esc(item.name || item.fullName || item.full_name || ('#' + item.id)) + '</option>').join('');
+        el.disabled = !!keepDisabled;
     }
-}
 
-function buildFilterParams() {
-    const params = new URLSearchParams();
-    const map = {
-        regionId: 'filterRegion',
-        districtId: 'filterDistrict',
-        subcountyId: 'filterSubcounty',
-        facilityId: 'filterFacility',
-        healthWorkerId: 'filterHealthWorker',
-        assessmentTypeId: 'filterAssessmentType',
-        thematicAreaId: 'filterThematicArea',
-        performanceLevel: 'filterPerformance',
-        startDate: 'filterStartDate',
-        endDate: 'filterEndDate'
-    };
-    Object.keys(map).forEach(key => {
-        const el = document.getElementById(map[key]);
-        if (el && el.value) params.append(key, el.value);
-    });
-    return params;
-}
+    async function fetchList(path) {
+        try { return asList(await CL.api(path)); } catch (e) { return []; }
+    }
 
-async function loadBaseFilters() {
-    const [regions, types] = await Promise.all([
-        fetch(`${API_BASE}/regions`, { headers: getAuthHeaders() }).then(r => r.json()),
-        fetch(`${API_BASE}/assessment-types`, { headers: getAuthHeaders() }).then(r => r.json())
-    ]);
-    const regionSelect = document.getElementById('filterRegion');
-    const isRestricted = regionSelect.disabled && regionSelect.classList.contains('bg-light');
-    if (!isRestricted) {
-        fillSelect(regionSelect, regions, 'All regions');
-    } else {
-        asList(regions).forEach(r => {
-            if (![...regionSelect.options].some(o => o.value === String(r.id))) {
-                const opt = document.createElement('option');
-                opt.value = r.id;
-                opt.textContent = r.name;
-                regionSelect.appendChild(opt);
-            }
+    function setDateRangeFromPeriod(period) {
+        const start = $('filterStartDate');
+        const end = $('filterEndDate');
+        const today = new Date();
+        const iso = d => d.toISOString().slice(0, 10);
+        end.value = iso(today);
+        if (period === '30d') { const s = new Date(today); s.setDate(s.getDate() - 30); start.value = iso(s); }
+        else if (period === '90d') { const s = new Date(today); s.setDate(s.getDate() - 90); start.value = iso(s); }
+        else if (period === 'ytd') { start.value = today.getFullYear() + '-01-01'; }
+        else if (period === 'all') { start.value = ''; end.value = ''; }
+    }
+
+    function buildFilterParams() {
+        const params = new URLSearchParams();
+        const map = {
+            regionId: 'filterRegion',
+            districtId: 'filterDistrict',
+            subcountyId: 'filterSubcounty',
+            facilityId: 'filterFacility',
+            healthWorkerId: 'filterHealthWorker',
+            assessmentTypeId: 'filterAssessmentType',
+            thematicAreaId: 'filterThematicArea',
+            performanceLevel: 'filterPerformance',
+            startDate: 'filterStartDate',
+            endDate: 'filterEndDate'
+        };
+        Object.keys(map).forEach(key => {
+            const el = $(map[key]);
+            if (el && el.value) params.append(key, el.value);
+        });
+        if (urlHealthWorker && !params.has('healthWorkerId')) params.append('healthWorkerId', urlHealthWorker.id);
+        return params;
+    }
+
+    // ------------------------------------------------------------ filter data
+    async function loadBaseFilters() {
+        const [regions, types] = await Promise.all([fetchList('/api/regions'), fetchList('/api/assessment-types')]);
+        const regionSelect = $('filterRegion');
+        if (!isRestricted(regionSelect)) {
+            fillSelect(regionSelect, regions, 'All regions');
+        } else {
+            regions.forEach(r => {
+                if (![...regionSelect.options].some(o => o.value === String(r.id))) {
+                    regionSelect.insertAdjacentHTML('beforeend', '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>');
+                }
+            });
+        }
+        fillSelect($('filterAssessmentType'), types, 'All types');
+    }
+
+    function bindCascades() {
+        $('filterPeriod').addEventListener('change', function () {
+            if (this.value !== 'custom') setDateRangeFromPeriod(this.value);
+        });
+        ['filterStartDate', 'filterEndDate'].forEach(id => $(id).addEventListener('change', () => { $('filterPeriod').value = 'custom'; }));
+
+        $('filterRegion').addEventListener('change', async function () {
+            fillSelect($('filterDistrict'), [], 'All districts', true);
+            fillSelect($('filterSubcounty'), [], 'All subcounties', true);
+            fillSelect($('filterFacility'), [], 'All facilities', true);
+            fillSelect($('filterHealthWorker'), [], 'All health workers', true);
+            if (!this.value) return;
+            fillSelect($('filterDistrict'), await fetchList('/api/districts/' + encodeURIComponent(this.value)), 'All districts');
+        });
+
+        $('filterDistrict').addEventListener('change', async function () {
+            fillSelect($('filterSubcounty'), [], 'All subcounties', true);
+            fillSelect($('filterFacility'), [], 'All facilities', true);
+            fillSelect($('filterHealthWorker'), [], 'All health workers', true);
+            if (!this.value) return;
+            fillSelect($('filterSubcounty'), await fetchList('/api/subcounties/' + encodeURIComponent(this.value)), 'All subcounties');
+        });
+
+        $('filterSubcounty').addEventListener('change', async function () {
+            fillSelect($('filterFacility'), [], 'All facilities', true);
+            fillSelect($('filterHealthWorker'), [], 'All health workers', true);
+            if (!this.value) return;
+            fillSelect($('filterFacility'), await fetchList('/api/facilities/' + encodeURIComponent(this.value)), 'All facilities');
+        });
+
+        $('filterFacility').addEventListener('change', async function () {
+            fillSelect($('filterHealthWorker'), [], 'All health workers', true);
+            if (!this.value) return;
+            fillSelect($('filterHealthWorker'), await fetchList('/api/health-workers?facilityId=' + encodeURIComponent(this.value)), 'All health workers');
+        });
+
+        $('filterAssessmentType').addEventListener('change', async function () {
+            fillSelect($('filterThematicArea'), [], 'All areas', true);
+            if (!this.value) return;
+            fillSelect($('filterThematicArea'), await fetchList('/api/assessment-types/' + encodeURIComponent(this.value) + '/thematic-areas'), 'All areas');
         });
     }
-    fillSelect(document.getElementById('filterAssessmentType'), types, 'All types');
-}
 
-document.getElementById('filterPeriod').addEventListener('change', function() {
-    if (this.value !== 'custom') setDateRangeFromPeriod(this.value);
-});
+    // ------------------------------------------------------------ summary tiles
+    function updateSummary(rows, loaded) {
+        const n = rows.length;
+        const pctOf = (k) => n ? Math.round(k / n * 100) + '% of results' : '';
+        $('statCount').textContent = loaded ? CL.fmtNum(n) : '—';
+        $('statCountSub').textContent = loaded ? (n ? 'Matching current filters' : 'No matches') : 'Run a preview to see results';
+        $('matchBadge').textContent = loaded ? CL.fmtNum(n) + ' assessment' + (n === 1 ? '' : 's') : '';
 
-document.getElementById('filterRegion').addEventListener('change', async function() {
-    const district = document.getElementById('filterDistrict');
-    const subcounty = document.getElementById('filterSubcounty');
-    const facility = document.getElementById('filterFacility');
-    const hw = document.getElementById('filterHealthWorker');
-    fillSelect(district, [], 'All districts', true);
-    fillSelect(subcounty, [], 'All subcounties', true);
-    fillSelect(facility, [], 'All facilities', true);
-    fillSelect(hw, [], 'All health workers', true);
-    if (!this.value) return;
-    const districts = await fetch(`${API_BASE}/districts/${this.value}`, { headers: getAuthHeaders() }).then(r => r.json());
-    fillSelect(district, districts, 'All districts');
-});
+        const prof = rows.filter(r => r.performanceLevel === 'Proficient').length;
+        const comp = rows.filter(r => r.performanceLevel === 'Competent').length;
+        const na = rows.filter(r => r.performanceLevel === 'Not Acceptable').length;
+        $('statProf').textContent = loaded ? CL.fmtNum(prof) : '—';
+        $('statComp').textContent = loaded ? CL.fmtNum(comp) : '—';
+        $('statNA').textContent = loaded ? CL.fmtNum(na) : '—';
+        $('statProfPct').textContent = n ? pctOf(prof) : '>90%';
+        $('statCompPct').textContent = n ? pctOf(comp) : '70–90%';
+        $('statNAPct').textContent = n ? pctOf(na) : '<70%';
 
-document.getElementById('filterDistrict').addEventListener('change', async function() {
-    const subcounty = document.getElementById('filterSubcounty');
-    const facility = document.getElementById('filterFacility');
-    const hw = document.getElementById('filterHealthWorker');
-    fillSelect(subcounty, [], 'All subcounties', true);
-    fillSelect(facility, [], 'All facilities', true);
-    fillSelect(hw, [], 'All health workers', true);
-    if (!this.value) return;
-    const subs = await fetch(`${API_BASE}/subcounties/${this.value}`, { headers: getAuthHeaders() }).then(r => r.json());
-    fillSelect(subcounty, subs, 'All subcounties');
-});
-
-document.getElementById('filterSubcounty').addEventListener('change', async function() {
-    const facility = document.getElementById('filterFacility');
-    const hw = document.getElementById('filterHealthWorker');
-    fillSelect(facility, [], 'All facilities', true);
-    fillSelect(hw, [], 'All health workers', true);
-    if (!this.value) return;
-    const facilities = await fetch(`${API_BASE}/facilities/${this.value}`, { headers: getAuthHeaders() }).then(r => r.json());
-    fillSelect(facility, facilities, 'All facilities');
-});
-
-document.getElementById('filterFacility').addEventListener('change', async function() {
-    const hw = document.getElementById('filterHealthWorker');
-    fillSelect(hw, [], 'All health workers', true);
-    if (!this.value) return;
-    const workers = await fetch(`${API_BASE}/health-workers?facilityId=${this.value}`, { headers: getAuthHeaders() }).then(r => r.json());
-    fillSelect(hw, workers, 'All health workers');
-});
-
-document.getElementById('filterAssessmentType').addEventListener('change', async function() {
-    const thematic = document.getElementById('filterThematicArea');
-    fillSelect(thematic, [], 'All areas', true);
-    if (!this.value) return;
-    const areas = await fetch(`${API_BASE}/assessment-types/${this.value}/thematic-areas`, { headers: getAuthHeaders() }).then(r => r.json());
-    fillSelect(thematic, areas, 'All areas');
-});
-
-function updateSummary(rows) {
-    const n = rows.length;
-    document.getElementById('statCount').textContent = n;
-    document.getElementById('matchBadge').textContent = n + ' assessment' + (n === 1 ? '' : 's');
-    if (!n) {
-        document.getElementById('statAvg').textContent = '—';
-        document.getElementById('statProf').textContent = '0';
-        document.getElementById('statComp').textContent = '0';
-        document.getElementById('statNA').textContent = '0';
-        return;
+        const avgEl = $('statAvg');
+        if (!n) {
+            avgEl.textContent = '—';
+            avgEl.className = 'v';
+            $('statDist').innerHTML = '';
+            return;
+        }
+        const avg = rows.reduce((s, r) => s + Number(r.percentage || r.percentageScore || 0), 0) / n;
+        avgEl.textContent = avg.toFixed(1) + '%';
+        avgEl.className = 'v tone-' + CL.tone(avg).key;
+        $('statDist').innerHTML =
+            '<span style="width:' + (prof / n * 100) + '%;background:var(--cl-good)" title="Proficient"></span>' +
+            '<span style="width:' + (comp / n * 100) + '%;background:var(--cl-warn-bar)" title="Competent"></span>' +
+            '<span style="width:' + (na / n * 100) + '%;background:var(--cl-bad)" title="Not Acceptable"></span>';
     }
-    const avg = rows.reduce((s, r) => s + Number(r.percentage || r.percentageScore || 0), 0) / n;
-    document.getElementById('statAvg').textContent = avg.toFixed(1) + '%';
-    document.getElementById('statProf').textContent = rows.filter(r => r.performanceLevel === 'Proficient').length;
-    document.getElementById('statComp').textContent = rows.filter(r => r.performanceLevel === 'Competent').length;
-    document.getElementById('statNA').textContent = rows.filter(r => r.performanceLevel === 'Not Acceptable').length;
-}
 
-function perfClass(level) {
-    if (level === 'Proficient') return 'perf-proficient';
-    if (level === 'Competent') return 'perf-competent';
-    return 'perf-na';
-}
-
-function renderPreviewPage() {
-    const wrap = document.getElementById('previewTableWrap');
-    const pager = document.getElementById('previewPager');
-    if (!previewRows.length) {
-        wrap.innerHTML = '<p class="text-muted small mb-0">No assessments match these filters.</p>';
-        pager.style.cssText = 'display:none!important';
-        document.getElementById('previewMeta').textContent = '0 rows';
-        return;
+    // ------------------------------------------------------------ preview table
+    function sortRows() {
+        const k = sort.key, d = sort.dir;
+        const val = (r) => k === 'percentage' ? Number(r.percentage || r.percentageScore || 0) : String(r[k] || '').toLowerCase();
+        previewRows.sort((a, b) => { const x = val(a), y = val(b); return x < y ? -d : x > y ? d : 0; });
     }
-    const totalPages = Math.max(1, Math.ceil(previewRows.length / PREVIEW_PAGE_SIZE));
-    if (previewPage > totalPages) previewPage = totalPages;
-    const start = (previewPage - 1) * PREVIEW_PAGE_SIZE;
-    const slice = previewRows.slice(start, start + PREVIEW_PAGE_SIZE);
-    wrap.innerHTML = `
-        <table class="table table-sm table-hover mb-0">
-            <thead><tr>
-                <th>Date</th><th>Health worker</th><th>Facility</th><th>Type</th>
-                <th>Score</th><th>Level</th><th></th>
-            </tr></thead>
-            <tbody>
-                ${slice.map(r => `
-                    <tr>
-                        <td>${(r.createdAt || '').toString().slice(0, 10)}</td>
-                        <td>${r.healthWorkerName || ''}</td>
-                        <td>${r.facilityName || ''}</td>
-                        <td>${r.assessmentType || r.assessmentTypeName || ''}</td>
-                        <td><strong>${Number(r.percentage || r.percentageScore || 0).toFixed(1)}%</strong></td>
-                        <td class="${perfClass(r.performanceLevel)}">${r.performanceLevel || ''}</td>
-                        <td><a href="view-assessment.html?id=${r.id}">View</a></td>
-                    </tr>
-                `).join('')}
-            </tbody>
-        </table>`;
-    pager.style.cssText = '';
-    document.getElementById('pageLabel').textContent = `Page ${previewPage} of ${totalPages}`;
-    document.getElementById('prevPage').disabled = previewPage <= 1;
-    document.getElementById('nextPage').disabled = previewPage >= totalPages;
-    document.getElementById('previewMeta').textContent =
-        `Showing ${start + 1}–${Math.min(start + PREVIEW_PAGE_SIZE, previewRows.length)} of ${previewRows.length}`;
-}
 
-async function runPreview() {
-    const params = buildFilterParams();
-    document.getElementById('previewTableWrap').innerHTML =
-        '<div class="text-center py-3"><div class="spinner-border spinner-border-sm text-success"></div></div>';
-    try {
-        const res = await fetch(`${API_BASE}/assessments?${params.toString()}`, { headers: getAuthHeaders() });
-        if (!res.ok) throw new Error('Failed to load assessments');
-        let rows = asList(await res.json());
-        const perf = document.getElementById('filterPerformance').value;
-        if (perf) rows = rows.filter(r => r.performanceLevel === perf);
-        previewRows = rows;
-        previewPage = 1;
-        updateSummary(rows);
-        renderPreviewPage();
-    } catch (e) {
-        document.getElementById('previewTableWrap').innerHTML =
-            `<div class="alert alert-danger py-2 small mb-0">${e.message}</div>`;
+    function th(label, key) {
+        const icon = sort.key === key ? (sort.dir > 0 ? 'ti-arrow-up' : 'ti-arrow-down') : 'ti-arrows-sort';
+        return '<th class="sortable" data-sort="' + key + '">' + label + '<i class="ti ' + icon + '"></i></th>';
     }
-}
 
-async function exportFile(kind) {
-    const params = buildFilterParams();
-    const url = `${API_BASE}/reports/assessments/${kind}?` + params.toString();
-    const resp = await fetch(url, { headers: getAuthHeaders() });
-    if (!resp.ok) {
-        alert('Export failed: ' + (await resp.text() || resp.statusText));
-        return;
+    function renderPreviewPage() {
+        const wrap = $('previewTableWrap');
+        const pager = $('previewPager');
+        if (!previewRows.length) {
+            wrap.innerHTML = CL.empty('No assessments match these filters', 'Widen the period or clear some filters.', 'ti-search');
+            pager.hidden = true;
+            $('previewMeta').textContent = '0 results';
+            return;
+        }
+        const totalPages = Math.max(1, Math.ceil(previewRows.length / PAGE_SIZE));
+        if (previewPage > totalPages) previewPage = totalPages;
+        const start = (previewPage - 1) * PAGE_SIZE;
+        const slice = previewRows.slice(start, start + PAGE_SIZE);
+
+        wrap.innerHTML =
+            '<table class="cl-table rp-table"><thead><tr>' +
+            th('Date', 'createdAt') + th('Health worker', 'healthWorkerName') + th('Facility', 'facilityName') +
+            th('Assessment type', 'assessmentType') + th('Score', 'percentage') + '<th>Level</th><th></th>' +
+            '</tr></thead><tbody>' +
+            slice.map(r => {
+                const pct = Number(r.percentage || r.percentageScore || 0);
+                const hwLink = r.healthWorkerId
+                    ? '<a class="hw" href="health-worker-performance.html?id=' + encodeURIComponent(r.healthWorkerId) + '">' + esc(r.healthWorkerName || '—') + '</a>'
+                    : esc(r.healthWorkerName || '—');
+                return '<tr class="clickable" data-id="' + esc(r.id) + '">' +
+                    '<td class="strong">' + CL.fmtDate(r.createdAt) + '</td>' +
+                    '<td>' + hwLink + (r.assessorName ? '<div class="cl-note">Assessor: ' + esc(r.assessorName) + '</div>' : '') + '</td>' +
+                    '<td class="muted">' + esc(r.facilityName || '—') + '</td>' +
+                    '<td>' + esc(r.assessmentType || r.assessmentTypeName || '—') + '</td>' +
+                    '<td>' + CL.scoreBar(pct, { size: 'sm' }) + '</td>' +
+                    '<td>' + CL.levelPill(r.performanceLevel || CL.tone(pct).label, true) + '</td>' +
+                    '<td style="text-align:right"><a class="cl-icon-btn" href="view-assessment.html?id=' + encodeURIComponent(r.id) + '" title="View assessment" aria-label="View assessment"><i class="ti ti-chevron-right"></i></a></td>' +
+                    '</tr>';
+            }).join('') + '</tbody></table>';
+
+        wrap.querySelectorAll('th[data-sort]').forEach(h => h.addEventListener('click', () => {
+            const key = h.dataset.sort;
+            sort = { key, dir: sort.key === key ? -sort.dir : (key === 'createdAt' || key === 'percentage' ? -1 : 1) };
+            sortRows();
+            previewPage = 1;
+            renderPreviewPage();
+        }));
+        wrap.querySelectorAll('tr[data-id]').forEach(tr => tr.addEventListener('click', (e) => {
+            if (!e.target.closest('a')) window.location.href = 'view-assessment.html?id=' + encodeURIComponent(tr.dataset.id);
+        }));
+
+        pager.hidden = totalPages <= 1;
+        $('pageLabel').textContent = 'Page ' + previewPage + ' of ' + totalPages;
+        $('prevPage').disabled = previewPage <= 1;
+        $('nextPage').disabled = previewPage >= totalPages;
+        $('previewMeta').textContent = 'Showing ' + (start + 1) + '–' + Math.min(start + PAGE_SIZE, previewRows.length) + ' of ' + CL.fmtNum(previewRows.length);
     }
-    const blob = await resp.blob();
-    if (!blob.size) {
-        alert('Export is empty — no assessments match your filters.');
-        return;
+
+    async function runPreview() {
+        const params = buildFilterParams();
+        const btn = $('btnPreview');
+        btn.disabled = true;
+        $('previewTableWrap').innerHTML = CL.loading('Loading matching assessments…');
+        $('previewPager').hidden = true;
+        try {
+            let rows = asList(await CL.api('/api/assessments?' + params.toString()));
+            const perf = $('filterPerformance').value;
+            if (perf) rows = rows.filter(r => r.performanceLevel === perf);
+            previewRows = rows;
+            previewPage = 1;
+            sortRows();
+            updateSummary(rows, true);
+            renderPreviewPage();
+        } catch (e) {
+            $('previewTableWrap').innerHTML = CL.empty('Could not load assessments', e.message, 'ti-alert-octagon');
+            $('previewMeta').textContent = 'Preview failed';
+        } finally {
+            btn.disabled = false;
+        }
     }
-    const ext = kind === 'pdf' ? 'pdf' : 'xlsx';
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `assessments-report-${new Date().toISOString().slice(0, 10)}.${ext}`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(link.href), 100);
-}
 
-document.getElementById('btnPreview').addEventListener('click', runPreview);
-document.getElementById('btnPdf').addEventListener('click', () => exportFile('pdf'));
-document.getElementById('btnXls').addEventListener('click', () => exportFile('xls'));
-document.getElementById('prevPage').addEventListener('click', () => { previewPage--; renderPreviewPage(); });
-document.getElementById('nextPage').addEventListener('click', () => { previewPage++; renderPreviewPage(); });
+    // ------------------------------------------------------------ export (endpoints unchanged)
+    async function exportFile(kind) {
+        const btn = $(kind === 'pdf' ? 'btnPdf' : 'btnXls');
+        btn.disabled = true;
+        try {
+            const url = '/api/reports/assessments/' + kind + '?' + buildFilterParams().toString();
+            const resp = await fetch(url, { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
+            if (!resp.ok) throw new Error((await resp.text()) || resp.statusText);
+            const blob = await resp.blob();
+            if (!blob.size) { CL.toast('Export is empty — no assessments match your filters.', 'warn'); return; }
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'assessments-report-' + new Date().toISOString().slice(0, 10) + '.' + (kind === 'pdf' ? 'pdf' : 'xlsx');
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 100);
+            CL.toast((kind === 'pdf' ? 'PDF' : 'Excel') + ' export downloaded', 'good');
+        } catch (e) {
+            CL.toast('Export failed: ' + e.message, 'bad');
+        } finally {
+            btn.disabled = false;
+        }
+    }
 
-document.getElementById('btnClear').addEventListener('click', () => {
-    document.getElementById('filterPeriod').value = 'all';
-    setDateRangeFromPeriod('all');
-    document.getElementById('filterPerformance').value = '';
-    document.getElementById('filterAssessmentType').value = '';
-    fillSelect(document.getElementById('filterThematicArea'), [], 'All areas', true);
-    const region = document.getElementById('filterRegion');
-    if (!(region.disabled && region.classList.contains('bg-light'))) region.value = '';
-    fillSelect(document.getElementById('filterDistrict'), [], 'All districts', true);
-    fillSelect(document.getElementById('filterSubcounty'), [], 'All subcounties', true);
-    fillSelect(document.getElementById('filterFacility'), [], 'All facilities', true);
-    fillSelect(document.getElementById('filterHealthWorker'), [], 'All health workers', true);
-    previewRows = [];
-    updateSummary([]);
-    document.getElementById('previewTableWrap').innerHTML =
-        '<p class="text-muted small mb-0">No preview loaded yet.</p>';
-    document.getElementById('previewPager').style.cssText = 'display:none!important';
-    document.getElementById('previewMeta').textContent = 'Click Preview to load matching assessments';
-});
+    // ------------------------------------------------------------ clear
+    function clearFilters() {
+        $('filterPeriod').value = 'all';
+        setDateRangeFromPeriod('all');
+        $('filterPerformance').value = '';
+        $('filterAssessmentType').value = '';
+        fillSelect($('filterThematicArea'), [], 'All areas', true);
+        const region = $('filterRegion');
+        if (!isRestricted(region)) region.value = '';
+        fillSelect($('filterDistrict'), [], 'All districts', true);
+        fillSelect($('filterSubcounty'), [], 'All subcounties', true);
+        fillSelect($('filterFacility'), [], 'All facilities', true);
+        fillSelect($('filterHealthWorker'), [], 'All health workers', true);
+        setUrlHealthWorker(null);
+        previewRows = [];
+        updateSummary([], false);
+        $('previewTableWrap').innerHTML = CL.empty('No preview loaded yet', 'Results matching your filters will appear here.', 'ti-filter');
+        $('previewPager').hidden = true;
+        $('previewMeta').textContent = 'Choose filters and select Preview results.';
+        // Restricted users: re-apply their fixed area after clearing
+        if (typeof window.applyAdminRestrictions === 'function' && isRestricted(region)) {
+            window.restrictionsApplied = false;
+            window.applyAdminRestrictions();
+        }
+    }
 
-loadBaseFilters().then(async () => {
-    setTimeout(async () => {
-        if (typeof window.applyAdminRestrictions === 'function') {
-            try {
-                const response = await fetch('/api/user/admin-areas', { headers: getAuthHeaders() });
-                if (response.ok) {
-                    const data = await response.json();
+    // ------------------------------------------------------------ ?healthWorkerId= deep link
+    function setUrlHealthWorker(hw) {
+        urlHealthWorker = hw;
+        const wrap = $('hwChipWrap');
+        if (!hw) { wrap.hidden = true; wrap.innerHTML = ''; return; }
+        wrap.hidden = false;
+        wrap.innerHTML = '<span class="rp-chip"><i class="ti ti-user"></i>' + esc(hw.name) +
+            '<button type="button" aria-label="Remove health worker filter"><i class="ti ti-x"></i></button></span>';
+        wrap.querySelector('button').addEventListener('click', () => { setUrlHealthWorker(null); runPreview(); });
+    }
+
+    async function initDeepLink() {
+        const id = new URLSearchParams(window.location.search).get('healthWorkerId');
+        if (!id) return;
+        let name = 'Health worker #' + id;
+        try { const hw = await CL.api('/api/health-workers/' + encodeURIComponent(id)); if (hw && hw.fullName) name = hw.fullName; } catch (e) { /* keep fallback */ }
+        setUrlHealthWorker({ id, name });
+        runPreview();
+    }
+
+    // ------------------------------------------------------------ init
+    bindCascades();
+    $('btnPreview').addEventListener('click', runPreview);
+    $('btnPdf').addEventListener('click', () => exportFile('pdf'));
+    $('btnXls').addEventListener('click', () => exportFile('xls'));
+    $('prevPage').addEventListener('click', () => { previewPage--; renderPreviewPage(); });
+    $('nextPage').addEventListener('click', () => { previewPage++; renderPreviewPage(); });
+    $('btnClear').addEventListener('click', clearFilters);
+
+    loadBaseFilters().then(() => {
+        setTimeout(async () => {
+            if (typeof window.applyAdminRestrictions === 'function') {
+                try {
+                    const data = await CL.api('/api/user/admin-areas');
                     const isAdmin = data.isAdmin === true || data.isAdmin === 1 || data.isAdmin === 'true';
                     if (!isAdmin) {
                         window.restrictionsApplied = false;
                         window.applyAdminRestrictions();
                     }
-                }
-            } catch (e) {}
-        }
-    }, 250);
-});
+                } catch (e) { /* restrictions are also enforced server-side */ }
+            }
+        }, 250);
+    });
+    initDeepLink();
+})();

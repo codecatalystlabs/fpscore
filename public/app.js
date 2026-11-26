@@ -1,4 +1,6 @@
-// Main application JavaScript
+// Proficiency Score Tool — Assessments landing (home.html)
+// New Assessment: location filters → health worker type-ahead → assessment type.
+// Assessment History: health workers with assessments, latest score per worker.
 
 const API_BASE = '/api';
 const HOME_SELECTION_STORAGE_KEY = 'fp_home_selection_v1';
@@ -8,47 +10,41 @@ function asList(data) {
     return Array.isArray(data) ? data : [];
 }
 
-// Log application initialization
-if (window.EventLogger) {
-    window.EventLogger.log('application', 'init', {
-        page: 'home',
-        timestamp: new Date().toISOString()
+function logEvent(category, action, data) {
+    if (!window.EventLogger) return;
+    window.EventLogger.log(category, action, Object.assign({}, data || {}, { timestamp: new Date().toISOString() }));
+}
+
+function dedupeById(list) {
+    const seen = new Set();
+    return asList(list).filter(item => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
     });
 }
 
-function getAuthHeaders(contentType = 'application/json') {
-    const headers = {};
-    const token = localStorage.getItem('token');
-    if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-    if (contentType) {
-        headers['Content-Type'] = contentType;
-    }
-    return headers;
+function fillSelect(select, placeholder, items) {
+    select.innerHTML = '';
+    select.appendChild(new Option(placeholder, ''));
+    asList(items).forEach(it => select.appendChild(new Option(it.name, it.id)));
 }
 
-// Load regions on page load
-document.addEventListener('DOMContentLoaded', function() {
-    if (window.EventLogger) {
-        window.EventLogger.log('application', 'dom_ready', {
-            page: 'home',
-            timestamp: new Date().toISOString()
-        });
-    }
+logEvent('application', 'init', { page: 'home' });
+
+document.addEventListener('DOMContentLoaded', function () {
+    logEvent('application', 'dom_ready', { page: 'home' });
     loadRegions();
     loadAssessmentTypes();
     setupCascadingDropdowns();
     loadAssessments();
-    
-    // Add filter button handlers
+
     const filterBtn = document.getElementById('filterAssessments');
     const clearBtn = document.getElementById('clearFilters');
-    if (filterBtn) {
-        filterBtn.addEventListener('click', loadAssessments);
-    }
+    const historySearch = document.getElementById('historySearch');
+    if (filterBtn) filterBtn.addEventListener('click', loadAssessments);
     if (clearBtn) {
-        clearBtn.addEventListener('click', function() {
+        clearBtn.addEventListener('click', function () {
             const startDate = document.getElementById('startDate');
             const endDate = document.getElementById('endDate');
             if (startDate) startDate.value = '';
@@ -56,60 +52,43 @@ document.addEventListener('DOMContentLoaded', function() {
             loadAssessments();
         });
     }
+    if (historySearch) historySearch.addEventListener('input', renderHistory);
+
+    // Deep link: home.html#history opens the history tab
+    if (window.location.hash === '#history' && window.bootstrap) {
+        const tab = document.getElementById('history-tab');
+        if (tab) bootstrap.Tab.getOrCreateInstance(tab).show();
+    }
 });
 
-// Load regions
+// ---------------------------------------------------------------- regions
+// Global on purpose: admin-restrictions.js hooks window.loadRegions.
 async function loadRegions() {
+    const select = document.getElementById('regionSelect');
+    if (!select) return;
+    let regions;
     try {
-        const token = localStorage.getItem('token');
-        const headers = {};
-        if (token) {
-            headers['Authorization'] = `Bearer ${token}`;
-        }
-        const response = await fetch(`${API_BASE}/regions`, { headers });
-        if (!response.ok) {
-            if (response.status === 403) {
-                console.error('Permission denied: You do not have permission to view regions');
-                return;
-            }
-            throw new Error('Failed to load regions');
-        }
-        const regions = asList(await response.json());
-        const select = document.getElementById('regionSelect');
-        if (!select) return;
-        
-        // Check if this dropdown is restricted - if so, don't clear it
-        const isRestricted = select.disabled && select.classList.contains('bg-light');
-        if (!isRestricted) {
-            select.innerHTML = '<option value="">All Regions</option>';
-            regions.forEach(region => {
-                const option = document.createElement('option');
-                option.value = region.id;
-                option.textContent = region.name;
-                select.appendChild(option);
-            });
-        } else {
-            // If restricted, only add options that aren't already there
-            const existingValues = Array.from(select.options).map(opt => opt.value);
-            regions.forEach(region => {
-                if (!existingValues.includes(String(region.id))) {
-                    const option = document.createElement('option');
-                    option.value = region.id;
-                    option.textContent = region.name;
-                    select.appendChild(option);
-                }
-            });
-        }
+        regions = asList(await CL.api(`${API_BASE}/regions`));
     } catch (error) {
-        console.error('Error loading regions:', error);
+        console.error('Error loading regions:', error.message);
+        return;
+    }
+    // A restricted dropdown (set by admin-restrictions.js) must not be cleared
+    const isRestricted = select.disabled && select.classList.contains('bg-light');
+    if (!isRestricted) {
+        fillSelect(select, 'All Regions', regions);
+    } else {
+        const existing = Array.from(select.options).map(opt => opt.value);
+        regions.forEach(region => {
+            if (!existing.includes(String(region.id))) select.appendChild(new Option(region.name, region.id));
+        });
     }
 }
 
-// Global variables for health worker selection
-let allHealthWorkers = []; // Store all loaded health workers for filtering
+// ---------------------------------------------------------------- health worker selection
+let allHealthWorkers = [];
 let selectedHealthWorker = null;
 
-// Setup cascading dropdowns and health worker selection
 function setupCascadingDropdowns() {
     const regionSelect = document.getElementById('regionSelect');
     const districtSelect = document.getElementById('districtSelect');
@@ -118,31 +97,50 @@ function setupCascadingDropdowns() {
     const healthWorkerSelect = document.getElementById('healthWorkerSelect');
     const healthWorkerSearch = document.getElementById('healthWorkerSearch');
     const healthWorkerDropdown = document.getElementById('healthWorkerDropdown');
+    const hwHelp = document.getElementById('hwHelp');
     let isRestoringSelection = false;
+    let focusIndex = -1;
 
-    if (!regionSelect || !districtSelect || !facilitySelect || !healthWorkerSelect) {
-        return; // Elements don't exist on this page
-    }
+    if (!regionSelect || !districtSelect || !facilitySelect || !healthWorkerSelect) return;
 
     function saveHomeSelectionState() {
         if (isRestoringSelection) return;
-        const state = {
+        localStorage.setItem(HOME_SELECTION_STORAGE_KEY, JSON.stringify({
             regionId: regionSelect.value || '',
             districtId: districtSelect.value || '',
             subcountyId: subcountySelect ? (subcountySelect.value || '') : '',
             facilityId: facilitySelect.value || '',
             selectedHealthWorker: selectedHealthWorker,
             healthWorkerSearch: healthWorkerSearch ? (healthWorkerSearch.value || '') : ''
-        };
-        localStorage.setItem(HOME_SELECTION_STORAGE_KEY, JSON.stringify(state));
+        }));
     }
 
     function loadHomeSelectionState() {
+        try { return JSON.parse(localStorage.getItem(HOME_SELECTION_STORAGE_KEY) || '{}') || {}; }
+        catch (e) { return {}; }
+    }
+
+    async function loadChildren(url, select, placeholder) {
         try {
-            return JSON.parse(localStorage.getItem(HOME_SELECTION_STORAGE_KEY) || '{}');
-        } catch (e) {
-            return {};
+            fillSelect(select, placeholder, await CL.api(url));
+        } catch (error) {
+            console.error('Error loading ' + url + ':', error.message);
+            select.innerHTML = '';
+            select.appendChild(new Option('Could not load list', ''));
         }
+    }
+
+    function resetSelect(select, placeholder) {
+        if (!select) return;
+        select.disabled = true;
+        select.innerHTML = '';
+        select.appendChild(new Option(placeholder, ''));
+    }
+
+    function setLoading(select) {
+        select.disabled = false;
+        select.innerHTML = '';
+        select.appendChild(new Option('Loading…', ''));
     }
 
     async function restoreHomeSelectionState() {
@@ -154,300 +152,180 @@ function setupCascadingDropdowns() {
             if (saved.regionId) {
                 regionSelect.value = saved.regionId;
                 districtSelect.disabled = false;
-                const districtsResp = await fetch(`${API_BASE}/districts/${saved.regionId}`, { headers: getAuthHeaders(null) });
-                if (districtsResp.ok) {
-                    const districts = await districtsResp.json();
-                    districtSelect.innerHTML = '<option value="">All Districts</option>';
-                    districts.forEach(district => {
-                        const option = document.createElement('option');
-                        option.value = district.id;
-                        option.textContent = district.name;
-                        districtSelect.appendChild(option);
-                    });
-                }
+                await loadChildren(`${API_BASE}/districts/${saved.regionId}`, districtSelect, 'All Districts');
             }
-            if (saved.districtId && districtSelect) {
+            if (saved.districtId) {
                 districtSelect.value = saved.districtId;
                 if (subcountySelect) {
                     subcountySelect.disabled = false;
-                    const subcountyResp = await fetch(`${API_BASE}/subcounties/${saved.districtId}`, { headers: getAuthHeaders(null) });
-                    if (subcountyResp.ok) {
-                        const subcounties = await subcountyResp.json();
-                        subcountySelect.innerHTML = '<option value="">All Subcounties</option>';
-                        subcounties.forEach(subcounty => {
-                            const option = document.createElement('option');
-                            option.value = subcounty.id;
-                            option.textContent = subcounty.name;
-                            subcountySelect.appendChild(option);
-                        });
-                    }
+                    await loadChildren(`${API_BASE}/subcounties/${saved.districtId}`, subcountySelect, 'All Subcounties');
                 }
             }
             if (saved.subcountyId && subcountySelect) {
                 subcountySelect.value = saved.subcountyId;
                 facilitySelect.disabled = false;
-                const facilityResp = await fetch(`${API_BASE}/facilities/${saved.subcountyId}`, { headers: getAuthHeaders(null) });
-                if (facilityResp.ok) {
-                    const facilities = await facilityResp.json();
-                    facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-                    facilities.forEach(facility => {
-                        const option = document.createElement('option');
-                        option.value = facility.id;
-                        option.textContent = facility.name;
-                        facilitySelect.appendChild(option);
-                    });
-                }
+                await loadChildren(`${API_BASE}/facilities/${saved.subcountyId}`, facilitySelect, 'All Facilities');
             }
-            if (saved.facilityId) {
-                facilitySelect.value = saved.facilityId;
-            }
+            if (saved.facilityId) facilitySelect.value = saved.facilityId;
 
             await loadHealthWorkers();
 
             if (saved.selectedHealthWorker && saved.selectedHealthWorker.id) {
                 selectedHealthWorker = saved.selectedHealthWorker;
-                if (healthWorkerSearch) {
-                    healthWorkerSearch.value = saved.selectedHealthWorker.fullName || saved.healthWorkerSearch || '';
-                }
+                if (healthWorkerSearch) healthWorkerSearch.value = saved.selectedHealthWorker.fullName || saved.healthWorkerSearch || '';
             } else if (saved.healthWorkerSearch && healthWorkerSearch) {
                 healthWorkerSearch.value = saved.healthWorkerSearch;
             }
         } finally {
             isRestoringSelection = false;
             saveHomeSelectionState();
+            renderSelectedWorker();
         }
     }
 
-    regionSelect.addEventListener('change', async function() {
+    regionSelect.addEventListener('change', async function () {
         const regionId = this.value;
-        if (window.EventLogger) {
-            window.EventLogger.log('filter', 'region_change', {
-                regionId: regionId,
-                timestamp: new Date().toISOString()
-            });
-        }
+        logEvent('filter', 'region_change', { regionId: regionId });
+        resetSelect(subcountySelect, 'All Subcounties');
+        resetSelect(facilitySelect, 'All Facilities');
+        clearHealthWorkerSelection();
         if (regionId) {
-            districtSelect.disabled = false;
-            districtSelect.innerHTML = '<option value="">Loading...</option>';
-            if (subcountySelect) {
-                subcountySelect.disabled = true;
-                subcountySelect.innerHTML = '<option value="">All Subcounties</option>';
-            }
-            facilitySelect.disabled = true;
-            facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-            clearHealthWorkerSelection();
-            
-            try {
-                const response = await fetch(`${API_BASE}/districts/${regionId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) {
-                    throw new Error('Failed to load districts');
-                }
-                const districts = asList(await response.json());
-                districtSelect.innerHTML = '<option value="">All Districts</option>';
-                districts.forEach(district => {
-                    const option = document.createElement('option');
-                    option.value = district.id;
-                    option.textContent = district.name;
-                    districtSelect.appendChild(option);
-                });
-            } catch (error) {
-                console.error('Error loading districts:', error);
-            }
+            setLoading(districtSelect);
+            await loadChildren(`${API_BASE}/districts/${regionId}`, districtSelect, 'All Districts');
         } else {
-            districtSelect.disabled = true;
-            districtSelect.innerHTML = '<option value="">All Districts</option>';
-            if (subcountySelect) {
-                subcountySelect.disabled = true;
-                subcountySelect.innerHTML = '<option value="">All Subcounties</option>';
-            }
-            facilitySelect.disabled = true;
-            facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-            clearHealthWorkerSelection();
+            resetSelect(districtSelect, 'All Districts');
         }
         loadHealthWorkers();
         saveHomeSelectionState();
     });
 
-    districtSelect.addEventListener('change', async function() {
+    districtSelect.addEventListener('change', async function () {
         const districtId = this.value;
-        if (window.EventLogger) {
-            window.EventLogger.log('filter', 'district_change', {
-                districtId: districtId,
-                timestamp: new Date().toISOString()
-            });
-        }
-        if (districtId) {
-            if (subcountySelect) {
-                subcountySelect.disabled = false;
-                subcountySelect.innerHTML = '<option value="">Loading...</option>';
-            }
-            facilitySelect.disabled = true;
-            facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-            clearHealthWorkerSelection();
-            
-            try {
-                const response = await fetch(`${API_BASE}/subcounties/${districtId}`, { headers: getAuthHeaders(null) });
-                if (!response.ok) {
-                    throw new Error('Failed to load subcounties');
-                }
-                const subcounties = asList(await response.json());
-                if (subcountySelect) {
-                    subcountySelect.innerHTML = '<option value="">All Subcounties</option>';
-                    subcounties.forEach(subcounty => {
-                        const option = document.createElement('option');
-                        option.value = subcounty.id;
-                        option.textContent = subcounty.name;
-                        subcountySelect.appendChild(option);
-                    });
-                }
-            } catch (error) {
-                console.error('Error loading subcounties:', error);
-                if (subcountySelect) {
-                    subcountySelect.innerHTML = '<option value="">Error loading subcounties</option>';
-                }
-            }
+        logEvent('filter', 'district_change', { districtId: districtId });
+        resetSelect(facilitySelect, 'All Facilities');
+        clearHealthWorkerSelection();
+        if (districtId && subcountySelect) {
+            setLoading(subcountySelect);
+            await loadChildren(`${API_BASE}/subcounties/${districtId}`, subcountySelect, 'All Subcounties');
         } else {
-            if (subcountySelect) {
-                subcountySelect.disabled = true;
-                subcountySelect.innerHTML = '<option value="">All Subcounties</option>';
-            }
-            facilitySelect.disabled = true;
-            facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-            clearHealthWorkerSelection();
+            resetSelect(subcountySelect, 'All Subcounties');
         }
         loadHealthWorkers();
         saveHomeSelectionState();
     });
 
     if (subcountySelect) {
-        subcountySelect.addEventListener('change', async function() {
+        subcountySelect.addEventListener('change', async function () {
             const subcountyId = this.value;
+            clearHealthWorkerSelection();
             if (subcountyId) {
-                facilitySelect.disabled = false;
-                facilitySelect.innerHTML = '<option value="">Loading...</option>';
-                clearHealthWorkerSelection();
-                
-                try {
-                    const response = await fetch(`${API_BASE}/facilities/${subcountyId}`, { headers: getAuthHeaders(null) });
-                    if (!response.ok) {
-                        throw new Error('Failed to load facilities');
-                    }
-                    const facilities = asList(await response.json());
-                    facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-                    facilities.forEach(facility => {
-                        const option = document.createElement('option');
-                        option.value = facility.id;
-                        option.textContent = facility.name;
-                        facilitySelect.appendChild(option);
-                    });
-                } catch (error) {
-                    console.error('Error loading facilities:', error);
-                    facilitySelect.innerHTML = '<option value="">Error loading facilities</option>';
-                }
+                setLoading(facilitySelect);
+                await loadChildren(`${API_BASE}/facilities/${subcountyId}`, facilitySelect, 'All Facilities');
             } else {
-                facilitySelect.disabled = true;
-                facilitySelect.innerHTML = '<option value="">All Facilities</option>';
-                clearHealthWorkerSelection();
+                resetSelect(facilitySelect, 'All Facilities');
             }
             loadHealthWorkers();
             saveHomeSelectionState();
         });
     }
 
-    facilitySelect.addEventListener('change', function() {
+    facilitySelect.addEventListener('change', function () {
         loadHealthWorkers();
         saveHomeSelectionState();
     });
 
-    // Clear health worker selection
+    function hideDropdown() {
+        if (!healthWorkerDropdown) return;
+        healthWorkerDropdown.classList.remove('show');
+        if (healthWorkerSearch) healthWorkerSearch.setAttribute('aria-expanded', 'false');
+        focusIndex = -1;
+    }
+
     function clearHealthWorkerSelection() {
         allHealthWorkers = [];
         selectedHealthWorker = null;
-        if (healthWorkerSearch) {
-            healthWorkerSearch.value = '';
-        }
-        if (healthWorkerDropdown) {
-            healthWorkerDropdown.innerHTML = '';
-            healthWorkerDropdown.classList.remove('show');
-        }
+        if (healthWorkerSearch) healthWorkerSearch.value = '';
+        if (healthWorkerDropdown) healthWorkerDropdown.innerHTML = '';
+        hideDropdown();
+        renderSelectedWorker();
         saveHomeSelectionState();
     }
 
-    // Filter health workers based on search input
-    function filterHealthWorkers() {
-        if (!healthWorkerDropdown || !healthWorkerSearch) return;
-        
-        const searchTerm = healthWorkerSearch.value.toLowerCase().trim();
-        
-        if (searchTerm.length === 0) {
-            healthWorkerDropdown.classList.remove('show');
-            return;
-        }
-        
-        const filtered = allHealthWorkers.filter(hw => {
-            const name = hw.fullName.toLowerCase();
-            const email = hw.email ? hw.email.toLowerCase() : '';
-            const phone = hw.phoneNumber ? hw.phoneNumber.toLowerCase() : '';
-            const facility = hw.facilityName ? hw.facilityName.toLowerCase() : '';
-            return name.includes(searchTerm) || email.includes(searchTerm) || phone.includes(searchTerm) || facility.includes(searchTerm);
-        });
-        
-        if (filtered.length === 0) {
-            healthWorkerDropdown.innerHTML = '<div class="health-worker-option text-muted p-2">No health workers found</div>';
-            healthWorkerDropdown.classList.add('show');
-            return;
-        }
-        
-        healthWorkerDropdown.innerHTML = '';
-        filtered.forEach(hw => {
-            const option = document.createElement('div');
-            option.className = 'health-worker-option';
-            const displayName = hw.fullName + (hw.email ? ` (${hw.email})` : '') + (hw.phoneNumber ? ` - ${hw.phoneNumber}` : '') + ` - ${hw.facilityName}`;
-            option.textContent = displayName;
-            option.dataset.hwId = hw.id;
-            option.dataset.facilityId = hw.facilityId;
-            option.dataset.facilityName = hw.facilityName;
-            option.addEventListener('click', function() {
-                selectedHealthWorker = {
-                    id: hw.id,
-                    fullName: hw.fullName,
-                    email: hw.email,
-                    phoneNumber: hw.phoneNumber,
-                    facilityId: hw.facilityId,
-                    facilityName: hw.facilityName
-                };
-                healthWorkerSearch.value = hw.fullName;
-                healthWorkerDropdown.classList.remove('show');
-                saveHomeSelectionState();
-            });
-            healthWorkerDropdown.appendChild(option);
-        });
-        healthWorkerDropdown.classList.add('show');
+    function highlight(text, term) {
+        const safe = CL.esc(text);
+        if (!term) return safe;
+        const i = String(text).toLowerCase().indexOf(term);
+        if (i < 0) return safe;
+        return CL.esc(text.slice(0, i)) + '<mark>' + CL.esc(text.slice(i, i + term.length)) + '</mark>' + CL.esc(text.slice(i + term.length));
     }
 
-    // Load health workers based on filters
-    async function loadHealthWorkers() {
-        if (!healthWorkerSelect) return;
-        
-        const params = new URLSearchParams();
-        const regionId = regionSelect.value;
-        const districtId = districtSelect.value;
-        const subcountyId = subcountySelect ? subcountySelect.value : '';
-        const facilityId = facilitySelect.value;
-        
-        if (regionId) params.append('regionId', regionId);
-        if (districtId) params.append('districtId', districtId);
-        if (subcountyId) params.append('subcountyId', subcountyId);
-        if (facilityId) params.append('facilityId', facilityId);
-        
-        try {
-            const response = await fetch(`${API_BASE}/health-workers?${params.toString()}`, { headers: getAuthHeaders(null) });
-            if (!response.ok) {
-                throw new Error('Failed to load health workers');
+    function selectWorker(hw) {
+        selectedHealthWorker = {
+            id: hw.id,
+            fullName: hw.fullName,
+            email: hw.email,
+            phoneNumber: hw.phoneNumber,
+            facilityId: hw.facilityId,
+            facilityName: hw.facilityName
+        };
+        healthWorkerSearch.value = hw.fullName;
+        hideDropdown();
+        renderSelectedWorker();
+        saveHomeSelectionState();
+    }
+
+    function filterHealthWorkers() {
+        if (!healthWorkerDropdown || !healthWorkerSearch) return;
+        const term = healthWorkerSearch.value.toLowerCase().trim();
+        if (!term) { hideDropdown(); return; }
+
+        const filtered = allHealthWorkers.filter(hw =>
+            [hw.fullName, hw.email, hw.phoneNumber, hw.facilityName].some(v => String(v || '').toLowerCase().includes(term)));
+
+        focusIndex = -1;
+        if (!filtered.length) {
+            healthWorkerDropdown.innerHTML = '<div class="hw-none">No health workers match “' + CL.esc(healthWorkerSearch.value.trim()) + '”. Try widening the location filters.</div>';
+        } else {
+            healthWorkerDropdown.innerHTML = '';
+            filtered.slice(0, 100).forEach(hw => {
+                const option = document.createElement('div');
+                option.className = 'hw-option';
+                option.setAttribute('role', 'option');
+                option.dataset.hwId = hw.id;
+                const contact = [hw.phoneNumber, hw.email].filter(Boolean).join(' · ');
+                option.innerHTML =
+                    '<span class="cl-avatar soft">' + CL.esc(CL.initials(hw.fullName)) + '</span>' +
+                    '<div style="min-width:0"><div class="t">' + highlight(hw.fullName, term) + '</div>' +
+                    '<div class="s">' + highlight(hw.facilityName || '', term) + (contact ? ' · ' + CL.esc(contact) : '') + '</div></div>';
+                option.addEventListener('mousedown', e => e.preventDefault());
+                option.addEventListener('click', () => selectWorker(hw));
+                healthWorkerDropdown.appendChild(option);
+            });
+            if (filtered.length > 100) {
+                healthWorkerDropdown.insertAdjacentHTML('beforeend', '<div class="hw-none">Showing first 100 of ' + filtered.length + ' — keep typing to narrow.</div>');
             }
-            const healthWorkers = await response.json();
-            
-            // Store health workers with all needed properties
+        }
+        healthWorkerDropdown.classList.add('show');
+        healthWorkerSearch.setAttribute('aria-expanded', 'true');
+    }
+
+    function moveFocus(delta) {
+        const opts = healthWorkerDropdown.querySelectorAll('.hw-option');
+        if (!opts.length) return;
+        focusIndex = (focusIndex + delta + opts.length) % opts.length;
+        opts.forEach((o, i) => o.classList.toggle('focus', i === focusIndex));
+        opts[focusIndex].scrollIntoView({ block: 'nearest' });
+    }
+
+    async function loadHealthWorkers() {
+        const params = new URLSearchParams();
+        if (regionSelect.value) params.append('regionId', regionSelect.value);
+        if (districtSelect.value) params.append('districtId', districtSelect.value);
+        if (subcountySelect && subcountySelect.value) params.append('subcountyId', subcountySelect.value);
+        if (facilitySelect.value) params.append('facilityId', facilitySelect.value);
+
+        try {
+            const healthWorkers = asList(await CL.api(`${API_BASE}/health-workers?${params.toString()}`));
             allHealthWorkers = healthWorkers.map(hw => ({
                 id: hw.id,
                 fullName: hw.fullName,
@@ -456,33 +334,64 @@ function setupCascadingDropdowns() {
                 facilityId: hw.facilityId,
                 facilityName: hw.facilityName
             }));
-            
-            // If there's a search term, filter immediately
-            if (healthWorkerSearch && healthWorkerSearch.value.trim()) {
+            if (hwHelp) {
+                hwHelp.textContent = allHealthWorkers.length
+                    ? allHealthWorkers.length.toLocaleString() + ' health worker' + (allHealthWorkers.length === 1 ? '' : 's') + ' in the selected area. Start typing to search by name, phone, email or facility.'
+                    : 'No health workers found in the selected area.';
+            }
+            if (healthWorkerSearch && healthWorkerSearch.value.trim() && document.activeElement === healthWorkerSearch) {
                 filterHealthWorkers();
             }
-
-            // Re-bind selected health worker after reload if still available
+            // Re-bind the selected worker after a reload if still available
             if (selectedHealthWorker && selectedHealthWorker.id) {
                 const match = allHealthWorkers.find(hw => hw.id === selectedHealthWorker.id);
                 if (match) {
-                    selectedHealthWorker = { ...match };
-                    if (healthWorkerSearch && !healthWorkerSearch.value.trim()) {
-                        healthWorkerSearch.value = match.fullName;
-                    }
+                    selectedHealthWorker = Object.assign({}, match);
+                    if (healthWorkerSearch && !healthWorkerSearch.value.trim()) healthWorkerSearch.value = match.fullName;
+                    renderSelectedWorker();
                 }
             }
         } catch (error) {
-            console.error('Error loading health workers:', error);
+            console.error('Error loading health workers:', error.message);
+            if (hwHelp) hwHelp.textContent = 'Could not load health workers: ' + error.message;
         }
     }
 
-    // Search input handlers
+    function renderSelectedWorker() {
+        const box = document.getElementById('selectedWorker');
+        const s1 = document.getElementById('step1Badge');
+        const s2 = document.getElementById('step2Badge');
+        const grid = document.getElementById('assessmentTypesContainer');
+        const hw = selectedHealthWorker;
+        if (s1) { s1.className = 'cl-step-n' + (hw ? ' done' : ''); s1.innerHTML = hw ? '<i class="ti ti-check"></i>' : '1'; }
+        if (s2) s2.className = 'cl-step-n' + (hw ? '' : ' idle');
+        if (grid) grid.classList.toggle('locked', !hw);
+        if (!box) return;
+        if (!hw) { box.hidden = true; box.innerHTML = ''; return; }
+        const contact = [hw.phoneNumber, hw.email].filter(Boolean).join(' · ');
+        box.innerHTML =
+            '<div class="hw-selected">' +
+            '<div class="cl-cell-main"><span class="cl-avatar lg">' + CL.esc(CL.initials(hw.fullName)) + '</span>' +
+            '<div><div class="t">' + CL.esc(hw.fullName) + '</div><div class="s">' + CL.esc(hw.facilityName || '') + (contact ? ' · ' + CL.esc(contact) : '') + '</div></div></div>' +
+            '<div class="cl-row-flex"><span class="cl-pill good">Selected</span>' +
+            '<button type="button" class="cl-btn cl-btn-quiet cl-btn-sm" data-clear-hw><i class="ti ti-x"></i>Change</button></div>' +
+            '</div>';
+        box.hidden = false;
+        box.querySelector('[data-clear-hw]').addEventListener('click', () => {
+            selectedHealthWorker = null;
+            healthWorkerSearch.value = '';
+            renderSelectedWorker();
+            saveHomeSelectionState();
+            healthWorkerSearch.focus();
+        });
+    }
+
     if (healthWorkerSearch) {
         let searchTimeout;
-        healthWorkerSearch.addEventListener('input', function() {
+        healthWorkerSearch.addEventListener('input', function () {
             if (selectedHealthWorker && this.value !== selectedHealthWorker.fullName) {
                 selectedHealthWorker = null;
+                renderSelectedWorker();
             }
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => {
@@ -490,262 +399,214 @@ function setupCascadingDropdowns() {
                 saveHomeSelectionState();
             }, 200);
         });
-        
-        healthWorkerSearch.addEventListener('focus', function() {
-            if (this.value.trim() && allHealthWorkers.length > 0) {
-                filterHealthWorkers();
-            }
+        healthWorkerSearch.addEventListener('focus', function () {
+            if (this.value.trim() && allHealthWorkers.length > 0 && !selectedHealthWorker) filterHealthWorkers();
         });
-        
-        // Close dropdown when clicking outside
-        document.addEventListener('click', function(e) {
-            if (healthWorkerDropdown && healthWorkerSearch && 
-                !healthWorkerDropdown.contains(e.target) && 
-                !healthWorkerSearch.contains(e.target)) {
-                healthWorkerDropdown.classList.remove('show');
-            }
+        healthWorkerSearch.addEventListener('keydown', function (e) {
+            const open = healthWorkerDropdown.classList.contains('show');
+            if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) filterHealthWorkers(); moveFocus(1); }
+            else if (e.key === 'ArrowUp' && open) { e.preventDefault(); moveFocus(-1); }
+            else if (e.key === 'Enter') {
+                e.preventDefault();
+                const opts = healthWorkerDropdown.querySelectorAll('.hw-option');
+                const pick = opts[focusIndex >= 0 ? focusIndex : (opts.length === 1 ? 0 : -1)];
+                if (open && pick) pick.click();
+            } else if (e.key === 'Escape') hideDropdown();
+        });
+        healthWorkerSearch.addEventListener('blur', () => setTimeout(hideDropdown, 120));
+        document.addEventListener('click', function (e) {
+            if (!healthWorkerDropdown.contains(e.target) && !healthWorkerSearch.contains(e.target)) hideDropdown();
         });
     }
 
-    // Initial load of health workers
     loadHealthWorkers();
     restoreHomeSelectionState();
+    renderSelectedWorker();
 }
 
-// Load assessment types
+// ---------------------------------------------------------------- assessment types
 let isLoadingAssessmentTypes = false;
 async function loadAssessmentTypes() {
-    // Prevent concurrent calls
-    if (isLoadingAssessmentTypes) {
-        return;
-    }
-    
+    if (isLoadingAssessmentTypes) return;
     const container = document.getElementById('assessmentTypesContainer');
     if (!container) return;
-    
+    const countEl = document.getElementById('typeCount');
+
     isLoadingAssessmentTypes = true;
     try {
-        const token = localStorage.getItem('token');
-        const headers = {};
-        if (token) {
-            headers['Authorization'] = `Bearer ${token}`;
-        }
-        const response = await fetch(`${API_BASE}/assessment-types`, { headers });
-        if (!response.ok) {
-            if (response.status === 403) {
-                console.error('Permission denied: You do not have permission to view assessment types');
-                container.innerHTML = '<div class="alert alert-warning">You do not have permission to view assessment types. Please contact your administrator.</div>';
-                return;
-            }
-            throw new Error('Failed to load assessment types');
-        }
-        const types = asList(await response.json());
-        
-        // Deduplicate by id to prevent showing duplicates
-        const seenIds = new Set();
-        const uniqueTypes = types.filter(type => {
-            if (seenIds.has(type.id)) {
-                return false;
-            }
-            seenIds.add(type.id);
-            return true;
-        });
-        
-        container.innerHTML = '';
-        
-        if (uniqueTypes.length === 0) {
-            container.innerHTML = '<div class="col-12 text-muted small">No assessment types available.</div>';
+        const types = dedupeById(await CL.api(`${API_BASE}/assessment-types`));
+        if (countEl) countEl.textContent = types.length + ' assessment type' + (types.length === 1 ? '' : 's');
+        if (!types.length) {
+            container.innerHTML = '<div style="grid-column:1/-1">' + CL.empty('No assessment types available', 'Ask an administrator to configure assessment types.', 'ti-clipboard-x') + '</div>';
             return;
         }
+        container.innerHTML = types.map(type => `
+            <button type="button" class="cl-option" data-type-id="${CL.esc(type.id)}" data-type-code="${CL.esc(type.code || '')}" data-type-name="${CL.esc(type.name)}">
+                <span class="cl-option-title text-start">${CL.esc(type.name)}</span>
+                <span class="cl-btn cl-btn-primary cl-btn-sm" aria-hidden="true">Start <i class="ti ti-arrow-right"></i></span>
+            </button>`).join('');
 
-        uniqueTypes.forEach(type => {
-            const col = document.createElement('div');
-            col.className = 'col-md-6 col-lg-4 mb-3';
-            col.innerHTML = `
-                <div class="card assessment-type-card h-100" data-type-id="${type.id}" data-type-code="${type.code}">
-                    <div class="card-body">
-                        <h6 class="card-title">${type.name}</h6>
-                        <button class="btn btn-primary btn-sm w-100">
-                            Start Assessment
-                        </button>
-                    </div>
-                </div>
-            `;
-            container.appendChild(col);
-        });
-
-        // Add click handlers
-        container.querySelectorAll('.assessment-type-card').forEach(card => {
-            card.addEventListener('click', function() {
-                // Get selected health worker from the search/selection
-                if (!selectedHealthWorker) {
-                    alert('Please select a health worker first');
-                    if (window.EventLogger) {
-                        window.EventLogger.log('assessment', 'start_failed', {
-                            reason: 'no_health_worker_selected',
-                            timestamp: new Date().toISOString()
-                        });
-                    }
-                    return;
-                }
-                
-                const healthWorkerId = selectedHealthWorker.id;
-                const facilityId = selectedHealthWorker.facilityId;
-                const facilityName = selectedHealthWorker.facilityName;
-                const typeId = this.dataset.typeId;
-                const typeCode = this.dataset.typeCode;
-                localStorage.setItem(HOME_SELECTION_STORAGE_KEY, JSON.stringify({
-                    regionId: document.getElementById('regionSelect')?.value || '',
-                    districtId: document.getElementById('districtSelect')?.value || '',
-                    subcountyId: document.getElementById('subcountySelect')?.value || '',
-                    facilityId: document.getElementById('facilitySelect')?.value || '',
-                    selectedHealthWorker: selectedHealthWorker,
-                    healthWorkerSearch: document.getElementById('healthWorkerSearch')?.value || ''
-                }));
-                
-                if (window.EventLogger) {
-                    window.EventLogger.log('assessment', 'start', {
-                        typeId: typeId,
-                        typeCode: typeCode,
-                        healthWorkerId: healthWorkerId,
-                        facilityId: facilityId,
-                        facilityName: facilityName,
-                        timestamp: new Date().toISOString()
-                    });
-                }
-                
-                window.location.href = `assessment.html?typeId=${typeId}&healthWorkerId=${healthWorkerId}&facilityId=${facilityId}&facilityName=${encodeURIComponent(facilityName)}&typeCode=${typeCode}`;
-            });
-        });
+        container.querySelectorAll('.cl-option').forEach(card => card.addEventListener('click', function () {
+            if (!selectedHealthWorker) {
+                CL.toast('Select a health worker first (Step 1).', 'warn');
+                logEvent('assessment', 'start_failed', { reason: 'no_health_worker_selected' });
+                const search = document.getElementById('healthWorkerSearch');
+                if (search) { search.scrollIntoView({ behavior: 'smooth', block: 'center' }); search.focus({ preventScroll: true }); }
+                return;
+            }
+            const healthWorkerId = selectedHealthWorker.id;
+            const facilityId = selectedHealthWorker.facilityId;
+            const facilityName = selectedHealthWorker.facilityName || '';
+            const typeId = this.dataset.typeId;
+            const typeCode = this.dataset.typeCode;
+            const val = id => (document.getElementById(id) || {}).value || '';
+            localStorage.setItem(HOME_SELECTION_STORAGE_KEY, JSON.stringify({
+                regionId: val('regionSelect'),
+                districtId: val('districtSelect'),
+                subcountyId: val('subcountySelect'),
+                facilityId: val('facilitySelect'),
+                selectedHealthWorker: selectedHealthWorker,
+                healthWorkerSearch: val('healthWorkerSearch')
+            }));
+            logEvent('assessment', 'start', { typeId, typeCode, healthWorkerId, facilityId, facilityName });
+            window.location.href = `assessment.html?typeId=${typeId}&healthWorkerId=${healthWorkerId}&facilityId=${facilityId}&facilityName=${encodeURIComponent(facilityName)}&typeCode=${encodeURIComponent(typeCode)}&typeName=${encodeURIComponent(this.dataset.typeName || '')}`;
+        }));
     } catch (error) {
-        console.error('Error loading assessment types:', error);
+        console.error('Error loading assessment types:', error.message);
+        if (countEl) countEl.textContent = '';
+        container.innerHTML = '<div class="alert alert-warning" style="grid-column:1/-1">Could not load assessment types: ' + CL.esc(error.message) + '</div>';
     } finally {
         isLoadingAssessmentTypes = false;
     }
 }
 
-// Load health workers with assessments for history
+// ---------------------------------------------------------------- history
+let historyRows = [];
+let historyHasScores = false;
 let isLoadingAssessments = false;
+
+function historyDateParams() {
+    const params = new URLSearchParams();
+    const startDate = (document.getElementById('startDate') || {}).value || '';
+    const endDate = (document.getElementById('endDate') || {}).value || '';
+    if (startDate) params.append('startDate', startDate);
+    if (endDate) params.append('endDate', endDate);
+    return params;
+}
+
 async function loadAssessments() {
-    // Prevent concurrent calls
-    if (isLoadingAssessments) {
-        return;
-    }
-    
+    if (isLoadingAssessments) return;
     const container = document.getElementById('assessmentsList');
-    if (!container) {
-        console.error('assessmentsList container not found');
-        return;
-    }
+    if (!container) return;
 
     isLoadingAssessments = true;
+    container.innerHTML = CL.loading('Loading assessment history…');
+    const qs = historyDateParams().toString();
     try {
-        const token = localStorage.getItem('token');
-        const headers = {};
-        if (token) {
-            headers['Authorization'] = `Bearer ${token}`;
-        }
-
-        // Get date range filters
-        const startDate = document.getElementById('startDate') ? document.getElementById('startDate').value : '';
-        const endDate = document.getElementById('endDate') ? document.getElementById('endDate').value : '';
-
-        const params = new URLSearchParams();
-        if (startDate) params.append('startDate', startDate);
-        if (endDate) params.append('endDate', endDate);
-
-        const response = await fetch(`${API_BASE}/health-workers-with-assessments?${params.toString()}`, { headers });
-        if (!response.ok) {
-            if (response.status === 403) {
-                console.error('Permission denied: You do not have permission to view health workers');
-                container.innerHTML = '<div class="alert alert-warning">You do not have permission to view health workers. Please contact your administrator.</div>';
-                return;
-            }
-            // Try to get error message from response
-            let errorMsg = 'Failed to load health workers';
-            try {
-                const errorData = await response.json();
-                errorMsg = errorData.error || errorMsg;
-            } catch (e) {
-                errorMsg = `Failed to load health workers (${response.status})`;
-            }
-            container.innerHTML = `<div class="alert alert-danger">${errorMsg}</div>`;
-            return;
-        }
-        const healthWorkers = await response.json();
-        
-        // Deduplicate by id
-        const seenIds = new Set();
-        const uniqueHealthWorkers = healthWorkers.filter(hw => {
-            if (seenIds.has(hw.id)) {
-                return false;
-            }
-            seenIds.add(hw.id);
-            return true;
+        // Latest scores are best-effort: /api/assessments needs assessments.view
+        const [workers, assessments] = await Promise.all([
+            CL.api(`${API_BASE}/health-workers-with-assessments?${qs}`),
+            CL.api(`${API_BASE}/assessments?${qs}`).catch(() => null)
+        ]);
+        historyHasScores = Array.isArray(assessments);
+        const latest = {};
+        asList(assessments).forEach(a => {
+            const cur = latest[a.healthWorkerId];
+            if (!cur || new Date(a.createdAt) > new Date(cur.createdAt)) latest[a.healthWorkerId] = a;
         });
-        
-        if (uniqueHealthWorkers.length === 0) {
-            container.innerHTML = '<p class="text-center text-muted">No health workers with assessments found.</p>';
-            return;
-        }
-
-        container.innerHTML = '<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Health Worker</th><th>Email</th><th>Phone</th><th>Facility</th><th>Region</th><th>District</th><th>Subcounty</th><th>Assessments</th><th>First Assessment</th><th>Last Assessment</th><th>Actions</th></tr></thead><tbody></tbody></table></div>';
-        const tbody = container.querySelector('tbody');
-
-        uniqueHealthWorkers.forEach(hw => {
-            const row = document.createElement('tr');
-            const firstDate = hw.firstAssessment ? new Date(hw.firstAssessment).toLocaleDateString() : 'N/A';
-            const lastDate = hw.lastAssessment ? new Date(hw.lastAssessment).toLocaleDateString() : 'N/A';
-            
-            row.innerHTML = `
-                <td><strong>${hw.fullName}</strong></td>
-                <td>${hw.email || 'N/A'}</td>
-                <td>${hw.phoneNumber || 'N/A'}</td>
-                <td>${hw.facilityName || 'N/A'}</td>
-                <td>${hw.regionName || 'N/A'}</td>
-                <td>${hw.districtName || 'N/A'}</td>
-                <td>${hw.subcountyName || 'N/A'}</td>
-                <td><span class="badge bg-primary">${hw.assessmentCount}</span></td>
-                <td>${firstDate}</td>
-                <td>${lastDate}</td>
-                <td>
-                    <button class="btn btn-sm btn-primary view-performance" data-id="${hw.id}" data-name="${hw.fullName}">
-                        <i class="bi bi-graph-up"></i> View Performance
-                    </button>
-                </td>
-            `;
-            tbody.appendChild(row);
-        });
-
-        // Add click handlers for view performance buttons
-        container.querySelectorAll('.view-performance').forEach(btn => {
-            btn.addEventListener('click', function() {
-                const healthWorkerId = this.dataset.id;
-                const startDate = document.getElementById('startDate') ? document.getElementById('startDate').value : '';
-                const endDate = document.getElementById('endDate') ? document.getElementById('endDate').value : '';
-                const params = new URLSearchParams();
-                if (startDate) params.append('startDate', startDate);
-                if (endDate) params.append('endDate', endDate);
-                
-                if (window.EventLogger) {
-                    window.EventLogger.log('navigation', 'view_performance', {
-                        healthWorkerId: healthWorkerId,
-                        startDate: startDate,
-                        endDate: endDate,
-                        timestamp: new Date().toISOString()
-                    });
-                }
-                
-                window.location.href = `health-worker-performance.html?id=${healthWorkerId}&${params.toString()}`;
-            });
-        });
+        historyRows = dedupeById(workers).map(hw => Object.assign({}, hw, { latest: latest[hw.id] || null }));
+        renderHistoryStats();
+        renderHistory();
     } catch (error) {
-        console.error('Error loading health workers:', error);
-        const container = document.getElementById('assessmentsList');
-        if (container) {
-            container.innerHTML = `<div class="alert alert-danger">Error loading health workers: ${error.message || 'Unknown error'}. Please try again or contact support.</div>`;
-        }
+        console.error('Error loading assessment history:', error.message);
+        historyRows = [];
+        renderHistoryStats();
+        container.innerHTML = '<div class="cl-card-body"><div class="alert alert-danger mb-0">Could not load assessment history: ' + CL.esc(error.message) + '</div></div>';
+        const countEl = document.getElementById('historyCount');
+        if (countEl) countEl.textContent = '—';
     } finally {
         isLoadingAssessments = false;
     }
+}
+
+function renderHistoryStats() {
+    const el = document.getElementById('historyStats');
+    if (!el) return;
+    if (!historyRows.length) { el.hidden = true; return; }
+    const total = historyRows.reduce((s, r) => s + (Number(r.assessmentCount) || 0), 0);
+    const scored = historyRows.filter(r => r.latest);
+    const avg = scored.length ? scored.reduce((s, r) => s + (Number(r.latest.percentage) || 0), 0) / scored.length : null;
+    const proficient = scored.filter(r => r.latest.performanceLevel === 'Proficient').length;
+    const tiles = [
+        { k: 'Health workers assessed', v: CL.fmtNum(historyRows.length), d: 'In your assigned areas' },
+        { k: 'Assessments', v: CL.fmtNum(total), d: 'In the selected period' }
+    ];
+    if (historyHasScores && scored.length) {
+        tiles.push({ k: 'Average latest score', v: CL.fmtPct(avg), d: CL.tone(avg).label + ' on average', cls: 'tone-' + CL.tone(avg).key });
+        tiles.push({ k: 'Proficient now', v: CL.fmtNum(proficient), d: Math.round(proficient / scored.length * 100) + '% of workers, latest assessment' });
+    }
+    el.innerHTML = tiles.map(t => `<div class="cl-stat"><div class="k">${CL.esc(t.k)}</div><div class="v ${t.cls || ''}">${t.v}</div><div class="d">${CL.esc(t.d)}</div></div>`).join('');
+    el.hidden = false;
+}
+
+function renderHistory() {
+    const container = document.getElementById('assessmentsList');
+    const countEl = document.getElementById('historyCount');
+    if (!container) return;
+    const term = ((document.getElementById('historySearch') || {}).value || '').toLowerCase().trim();
+    const rows = term
+        ? historyRows.filter(r => [r.fullName, r.facilityName, r.districtName, r.regionName, r.phoneNumber, r.email].some(v => String(v || '').toLowerCase().includes(term)))
+        : historyRows;
+
+    if (countEl) countEl.textContent = rows.length + (term ? ' of ' + historyRows.length : '') + ' health worker' + (historyRows.length === 1 ? '' : 's');
+
+    if (!historyRows.length) {
+        container.innerHTML = CL.empty('No assessments found', historyDateParams().toString() ? 'No assessments in this date range. Clear the filters to see all.' : 'Completed assessments will appear here.', 'ti-clipboard-heart');
+        return;
+    }
+    if (!rows.length) {
+        container.innerHTML = CL.empty('No matches', 'No health worker matches “' + term + '”.', 'ti-search');
+        return;
+    }
+
+    container.innerHTML = `
+        <div class="cl-table-wrap"><table class="cl-table hist-table">
+            <thead><tr>
+                <th>Health worker</th><th>Facility</th><th class="num">Assessments</th>
+                ${historyHasScores ? '<th>Latest score</th><th>Level</th>' : ''}
+                <th>Last assessed</th><th></th>
+            </tr></thead>
+            <tbody>${rows.map(hw => {
+                const contact = [hw.phoneNumber, hw.email].filter(Boolean).join(' · ');
+                const l = hw.latest;
+                return `<tr class="clickable" data-id="${CL.esc(hw.id)}">
+                    <td><div class="cl-cell-main"><span class="cl-avatar soft">${CL.esc(CL.initials(hw.fullName))}</span>
+                        <div style="min-width:0"><div class="t">${CL.esc(hw.fullName)}</div>${contact ? `<div class="s">${CL.esc(contact)}</div>` : ''}</div></div></td>
+                    <td><div>${CL.esc(hw.facilityName || '—')}</div><div class="hist-sub">${CL.esc([hw.subcountyName, hw.districtName, hw.regionName].filter(Boolean).join(' · '))}</div></td>
+                    <td class="num strong">${CL.fmtNum(hw.assessmentCount)}</td>
+                    ${historyHasScores ? `<td class="col-score">${l ? CL.scoreBar(l.percentage) : '<span class="muted">—</span>'}</td>
+                    <td>${l ? CL.levelPill(l.performanceLevel || CL.tone(l.percentage).label) : ''}</td>` : ''}
+                    <td class="muted" style="white-space:nowrap">${CL.fmtDate(hw.lastAssessment)}${l && l.assessmentType ? `<div class="hist-sub">${CL.esc(l.assessmentType)}</div>` : ''}</td>
+                    <td style="white-space:nowrap;text-align:right">
+                        ${l ? `<a class="cl-icon-btn" href="view-assessment.html?id=${encodeURIComponent(l.id)}" title="Open latest assessment" aria-label="Open latest assessment" data-stop><i class="ti ti-file-text"></i></a>` : ''}
+                        <button type="button" class="cl-icon-btn view-performance" data-id="${CL.esc(hw.id)}" title="View performance" aria-label="View performance"><i class="ti ti-chart-line"></i></button>
+                    </td>
+                </tr>`;
+            }).join('')}</tbody>
+        </table></div>`;
+
+    container.querySelectorAll('tr.clickable').forEach(tr => tr.addEventListener('click', function (e) {
+        if (e.target.closest('[data-stop]')) return;
+        openPerformance(this.dataset.id);
+    }));
+}
+
+function openPerformance(healthWorkerId) {
+    const params = historyDateParams();
+    logEvent('navigation', 'view_performance', {
+        healthWorkerId: healthWorkerId,
+        startDate: params.get('startDate') || '',
+        endDate: params.get('endDate') || ''
+    });
+    window.location.href = `health-worker-performance.html?id=${healthWorkerId}&${params.toString()}`;
 }

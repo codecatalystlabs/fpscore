@@ -16,7 +16,9 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
 (VALUES
     ('Integrated Maternity Register is available', 1, 1),
     ('Ten random entries in the Integrated Maternity Register are completely filled', 1, 2),
-    ('Monthly summary totals are present in the Integrated Maternity Register', 1, 3)
+    ('Monthly summary totals are present in the Integrated Maternity Register', 1, 3),
+    ('Maternity eRegister is available and functional', 1, 4),
+    ('EMR functional module for maternity (e.g., eAFYA, Clinic Master, Ug-EMR) is available and in use', 1, 5)
 ) AS q(question_text, score_weight, display_order)
 WHERE d.code = 'maternity' AND ta.name = 'Health Information System - Maternity Register'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
@@ -94,8 +96,14 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
     ('Examination light available and functional', 1, 12),
     ('Emergency transport available and functional', 1, 13),
     ('PPH kit available and functional', 1, 14),
-    ('PET kit available and functional', 1, 15),
-    ('Fridge or cold box/vaccine carrier with cold ice packs for storage of oxytocin available and functional', 1, 16)
+    ('Pre-eclampsia kit (PET kit) available and functional', 1, 15),
+    ('Fridge or cold box/vaccine carrier with cold ice packs for storage of oxytocin available and functional', 1, 16),
+    ('Continuous Positive Airway Pressure (C-PAP) available and functional', 1, 17),
+    ('BP machine available and functional', 1, 18),
+    ('Thermometer available and functional', 1, 19),
+    ('Cannulas available and functional', 1, 20),
+    ('Giving sets available and functional', 1, 21),
+    ('Minor gynaecological and obstetric surgical instruments (Cusco speculum, sponge holding forceps, episiotomy scissors) available and functional', 1, 22)
 ) AS q(question_text, score_weight, display_order)
 WHERE d.code = 'maternity' AND ta.name = 'Essential equipment availability - Maternity'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
@@ -115,7 +123,15 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
     ('Vitamin K available', 1, 6),
     ('Oxytocin available', 1, 7),
     ('Tranexamic acid available', 1, 8),
-    ('Heat-stable carbetocin available', 1, 9)
+    ('Heat-stable carbetocin available', 1, 9),
+    ('Dexamethasone available', 1, 10),
+    ('Normal saline available', 1, 11),
+    ('Ringer''s lactate available', 1, 12),
+    ('IV fluids available', 1, 13),
+    ('Tetracycline eye ointment (TEO) available', 1, 14),
+    ('Nevirapine syrup available', 1, 15),
+    ('Ampicillin available', 1, 16),
+    ('Hydroxyzine available', 1, 17)
 ) AS q(question_text, score_weight, display_order)
 WHERE d.code = 'maternity' AND ta.name = 'Emergency medicines - Maternity'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
@@ -169,7 +185,9 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
 (VALUES
     ('Integrated FP Register is available', 1, 1),
     ('Ten random entries in the Integrated FP Register are completely filled', 1, 2),
-    ('Monthly summary totals are present in the Integrated FP Register', 1, 3)
+    ('Monthly summary totals are present in the Integrated FP Register', 1, 3),
+    ('Family planning eRegister is available and functional', 1, 4),
+    ('EMR functional module for family planning (e.g., eAFYA, Clinic Master, Ug-EMR) is available and in use', 1, 5)
 ) AS q(question_text, score_weight, display_order)
 WHERE d.code = 'fp' AND ta.name = 'Health Information System - FP Register'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
@@ -206,7 +224,9 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
     ('MEC wheel available at FP workstation', 1, 6),
     ('Demonstration models available at FP workstation', 1, 7),
     ('Referral forms available at FP workstation', 1, 8),
-    ('Consent forms available at FP workstation', 1, 9)
+    ('Consent forms available at FP workstation', 1, 9),
+    ('Cervical cancer charts and protocols available at FP workstation', 1, 10),
+    ('Breast cancer charts and protocols available at FP workstation', 1, 11)
 ) AS q(question_text, score_weight, display_order)
 WHERE d.code = 'fp' AND ta.name = 'Job aids and protocols - Family planning space(s)'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
@@ -246,7 +266,19 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
 WHERE d.code = 'fp' AND ta.name = 'Essential equipment availability - Family planning'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
 
-INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Human resources - Staff training (Family planning)', 6 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Human resources - Staff training (Family planning)');
+INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Emergency medicines - Family planning', 6 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Emergency medicines - Family planning');
+
+INSERT INTO rhspars_questions (thematic_area_id, question_text, score_weight, display_order)
+SELECT ta.id, q.question_text, q.score_weight, q.display_order
+FROM rhspars_thematic_areas ta
+JOIN rhspars_domains d ON ta.domain_id = d.id,
+(VALUES
+    ('Ibuprofen available', 1, 1)
+) AS q(question_text, score_weight, display_order)
+WHERE d.code = 'fp' AND ta.name = 'Emergency medicines - Family planning'
+AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
+
+INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Human resources - Staff training (Family planning)', 7 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Human resources - Staff training (Family planning)');
 
 INSERT INTO rhspars_questions (thematic_area_id, question_text, score_weight, display_order)
 SELECT ta.id, q.question_text, q.score_weight, q.display_order
@@ -259,7 +291,7 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
 WHERE d.code = 'fp' AND ta.name = 'Human resources - Staff training (Family planning)'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
 
-INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Functionality of committees - Department meeting (FP)', 7 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Functionality of committees - Department meeting (FP)');
+INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Functionality of committees - Department meeting (FP)', 8 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Functionality of committees - Department meeting (FP)');
 
 INSERT INTO rhspars_questions (thematic_area_id, question_text, score_weight, display_order)
 SELECT ta.id, q.question_text, q.score_weight, q.display_order
@@ -273,7 +305,7 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
 WHERE d.code = 'fp' AND ta.name = 'Functionality of committees - Department meeting (FP)'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
 
-INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Support supervision - Family planning', 8 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Support supervision - Family planning');
+INSERT INTO rhspars_thematic_areas (domain_id, name, display_order) SELECT d.id, 'Support supervision - Family planning', 9 FROM rhspars_domains d WHERE d.code='fp' AND NOT EXISTS (SELECT 1 FROM rhspars_thematic_areas ta WHERE ta.domain_id=d.id AND ta.name='Support supervision - Family planning');
 
 INSERT INTO rhspars_questions (thematic_area_id, question_text, score_weight, display_order)
 SELECT ta.id, q.question_text, q.score_weight, q.display_order
@@ -296,7 +328,9 @@ JOIN rhspars_domains d ON ta.domain_id = d.id,
 (VALUES
     ('Integrated ANC Register is available', 1, 1),
     ('Ten random entries in the Integrated ANC Register are completely filled', 1, 2),
-    ('Monthly summary totals are present in the Integrated ANC Register', 1, 3)
+    ('Monthly summary totals are present in the Integrated ANC Register', 1, 3),
+    ('ANC eRegister is available and functional', 1, 4),
+    ('EMR functional module for ANC (e.g., eAFYA, Clinic Master, Ug-EMR) is available and in use', 1, 5)
 ) AS q(question_text, score_weight, display_order)
 WHERE d.code = 'anc' AND ta.name = 'Health Information System - ANC Register'
 AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.id AND x.question_text = q.question_text);
@@ -686,31 +720,31 @@ SELECT ta.id, q.question_text, q.score_weight, q.display_order
 FROM rhspars_thematic_areas ta
 JOIN rhspars_domains d ON ta.domain_id = d.id,
 (VALUES
-    ('Family Planning Register: available', 1, 1),
-    ('Family Planning Register: ten random entries completely filled (where applicable)', 1, 2),
-    ('Family Planning Register: monthly summary totals present (where applicable)', 1, 3),
-    ('Integrated ANC Register: available', 1, 4),
-    ('Integrated ANC Register: ten random entries completely filled (where applicable)', 1, 5),
-    ('Integrated ANC Register: monthly summary totals present (where applicable)', 1, 6),
-    ('Integrated Maternity Register: available', 1, 7),
-    ('Integrated Maternity Register: ten random entries completely filled (where applicable)', 1, 8),
-    ('Integrated Maternity Register: monthly summary totals present (where applicable)', 1, 9),
-    ('Postnatal Register: available', 1, 10),
-    ('Postnatal Register: ten random entries completely filled (where applicable)', 1, 11),
-    ('Postnatal Register: monthly summary totals present (where applicable)', 1, 12),
-    ('Immunisation child register: available', 1, 13),
-    ('Immunisation child register: ten random entries completely filled (where applicable)', 1, 14),
-    ('Immunisation child register: monthly summary totals present (where applicable)', 1, 15),
-    ('Monthly summaries report forms 105: available', 1, 16),
-    ('Monthly summaries report forms 105: ten random entries completely filled (where applicable)', 1, 17),
-    ('Monthly summaries report forms 105: monthly summary totals present (where applicable)', 1, 18),
-    ('Community service registers and Summary Report 097b or eCHIS: available', 1, 19),
-    ('Community service registers and Summary Report 097b or eCHIS: ten random entries completely filled (where applicable)', 1, 20),
-    ('Community service registers and Summary Report 097b or eCHIS: monthly summary totals present (where applicable)', 1, 21),
-    ('Dispensing log: available', 1, 22),
-    ('Dispensing log: ten random entries completely filled (where applicable)', 1, 23),
-    ('Dispensing log: monthly summary totals present (where applicable)', 1, 24),
-    ('Electronic Medical Records EMR (e.g., eAFYA, Clinic Master, Ug-EMR): available', 1, 25),
+    ('Family Planning Register: ten random entries completely filled (where applicable)', 1, 1),
+    ('Family Planning Register: monthly summary totals present (where applicable)', 1, 2),
+    ('Integrated ANC Register: ten random entries completely filled (where applicable)', 1, 3),
+    ('Integrated ANC Register: monthly summary totals present (where applicable)', 1, 4),
+    ('Integrated Maternity Register: ten random entries completely filled (where applicable)', 1, 5),
+    ('Integrated Maternity Register: monthly summary totals present (where applicable)', 1, 6),
+    ('Postnatal Register: available', 1, 7),
+    ('Postnatal Register: ten random entries completely filled (where applicable)', 1, 8),
+    ('Postnatal Register: monthly summary totals present (where applicable)', 1, 9),
+    ('Postnatal Register: eRegister available and functional', 1, 10),
+    ('Postnatal Register: EMR functional module (e.g., eAFYA, Clinic Master, Ug-EMR) available and in use', 1, 11),
+    ('Immunisation child register: available', 1, 12),
+    ('Immunisation child register: ten random entries completely filled (where applicable)', 1, 13),
+    ('Immunisation child register: monthly summary totals present (where applicable)', 1, 14),
+    ('Immunisation child register: eRegister available and functional', 1, 15),
+    ('Immunisation child register: EMR functional module (e.g., eAFYA, Clinic Master, Ug-EMR) available and in use', 1, 16),
+    ('Monthly summaries report forms 105: available', 1, 17),
+    ('Monthly summaries report forms 105: ten random entries completely filled (where applicable)', 1, 18),
+    ('Monthly summaries report forms 105: monthly summary totals present (where applicable)', 1, 19),
+    ('Community service registers and Summary Report 097b or eCHIS: available', 1, 20),
+    ('Community service registers and Summary Report 097b or eCHIS: ten random entries completely filled (where applicable)', 1, 21),
+    ('Community service registers and Summary Report 097b or eCHIS: monthly summary totals present (where applicable)', 1, 22),
+    ('Dispensing log: available', 1, 23),
+    ('Dispensing log: ten random entries completely filled (where applicable)', 1, 24),
+    ('Dispensing log: monthly summary totals present (where applicable)', 1, 25),
     ('Electronic Medical Records EMR (e.g., eAFYA, Clinic Master, Ug-EMR): ten random entries completely filled (where applicable)', 1, 26),
     ('Electronic Medical Records EMR (e.g., eAFYA, Clinic Master, Ug-EMR): monthly summary totals present (where applicable)', 1, 27)
 ) AS q(question_text, score_weight, display_order)
@@ -847,4 +881,4 @@ AND NOT EXISTS (SELECT 1 FROM rhspars_questions x WHERE x.thematic_area_id = ta.
 
 COMMIT;
 
--- Seeded 6 domains, 45 thematic areas, 333 questions
+-- Seeded 6 domains, 46 thematic areas, 356 questions

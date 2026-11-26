@@ -3,206 +3,179 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Family Planning Score Tool</title>
+    <title>Assessments · Proficiency Score Tool</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="moh-theme.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css" rel="stylesheet">
+    <link href="clinical.css" rel="stylesheet">
     <style>
-        .assessment-type-card {
-            cursor: pointer;
-            transition: transform 0.2s, box-shadow 0.2s;
+        .hw-picker { position: relative; }
+        .hw-dropdown {
+            position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 1000;
+            background: var(--cl-surface); border: 1px solid var(--cl-line); border-radius: var(--cl-radius);
+            box-shadow: var(--cl-shadow); max-height: 320px; overflow-y: auto; padding: 6px; display: none;
         }
-        .assessment-type-card:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 4px 16px rgba(0,40,20,0.12);
+        .hw-dropdown.show { display: block; }
+        .hw-option { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+        .hw-option:hover, .hw-option.focus { background: var(--cl-hover); }
+        .hw-option .t { font-weight: 600; font-size: 14px; }
+        .hw-option .s { font-size: 13px; color: var(--cl-faint); }
+        .hw-option mark { background: var(--cl-green-50); color: var(--cl-green-700); padding: 0 1px; border-radius: 3px; }
+        .hw-none { padding: 14px 12px; color: var(--cl-muted); font-size: 14px; }
+        .hw-selected {
+            display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+            border: 1px solid var(--cl-green-100); background: var(--cl-green-25); border-radius: 10px; padding: 12px 16px;
         }
-        #healthWorkerDropdown {
-            display: none;
+        .hw-selected .cl-cell-main .s { color: var(--cl-muted); }
+        .type-grid.locked .cl-option { opacity: .55; }
+        .type-grid.locked .cl-option:hover { border-color: var(--cl-line); background: #fff; }
+        .history-toolbar .cl-field { flex-direction: row; align-items: center; gap: 8px; }
+        .history-toolbar .cl-label { white-space: nowrap; }
+        .history-toolbar input[type="date"] { min-width: 150px; }
+        .col-score { min-width: 220px; }
+        .hist-sub { font-size: 13px; color: var(--cl-faint); }
+        .type-grid .cl-option { font: inherit; text-align: left; width: 100%; }
+        @media (max-width: 600px) {
+            .history-toolbar .cl-field { width: 100%; }
+            .history-toolbar input[type="date"] { flex: 1; }
+            .cl-toolbar .cl-search { width: 100%; }
         }
-        #healthWorkerDropdown.show {
-            display: block !important;
-        }
-        .health-worker-option {
-            padding: 0.5rem 1rem;
-            cursor: pointer;
-            border-bottom: 1px solid #e9ecef;
-        }
-        .health-worker-option:hover {
-            background-color: #f8f9fa;
-        }
-        .health-worker-option.selected {
-            background-color: #006d41;
-            color: white;
-        }
-        .health-worker-option:last-child {
-            border-bottom: none;
-        }
+        /* History table: fixed columns so long names wrap rather than overflow */
+        .hist-table { table-layout: fixed; min-width: 820px; }
+        .hist-table td { overflow-wrap: anywhere; }
+        .hist-table th:nth-child(1) { width: 30%; }
+        .hist-table th:nth-child(2) { width: 26%; }
+        .hist-table th:nth-child(3) { width: 120px; }
+        .hist-table th:nth-child(4) { width: 180px; }
+        .hist-table th:nth-child(5) { width: 140px; }
+        .hist-table th:nth-child(6) { width: 120px; }
+        .hist-table th:nth-child(3) { width: 110px; }
+        .hist-table th:last-child { width: 96px; }
+        .hist-table .cl-cell-main .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     </style>
 </head>
-<body class="moh-body" data-nav-tool="proficiency">
-    <header class="moh-topbar">
-        <a class="moh-brand" href="tools.html">
-            <div class="moh-brand-mark"><i class="bi bi-shield-check"></i></div>
-            <div class="moh-brand-text">
-                <div class="eyebrow">Proficiency Score Tool</div>
-                <div class="title">Ministry of Health</div>
-            </div>
-        </a>
-        <div class="moh-topbar-actions">
-            <a class="moh-btn moh-btn-ghost" href="tools.html"><i class="bi bi-grid"></i> All tools</a>
-            <button type="button" class="moh-btn moh-btn-ghost" onclick="logout()"><i class="bi bi-box-arrow-right"></i> Logout</button>
-        </div>
-    </header>
-    <div class="moh-layout">
-        <aside class="moh-sidebar">
-            <div class="nav-heading">Navigation</div>
-            <div id="navigationItems"></div>
-        </aside>
+<body class="cl" data-nav-tool="proficiency">
+<div class="cl-app">
+    <header class="cl-topbar" data-shell="topbar"></header>
+    <div class="cl-frame">
+        <aside class="cl-sidebar" data-shell="sidebar"></aside>
+        <main class="cl-main">
+            <div class="cl-page">
+                <div class="cl-page-head">
+                    <div>
+                        <div class="cl-crumb">Proficiency Score Tool / Assessments</div>
+                        <h1 class="cl-title">Proficiency Assessment Tool for Family Planning Providers</h1>
+                        <p class="cl-sub">Score provider competence on counselling and clinical FP methods.</p>
+                    </div>
+                </div>
 
-        <main class="moh-main">
-            <div class="moh-hero">
-                <h1 class="h5 mb-1" style="color:var(--moh-green-dark)">Proficiency Assessment Tool for Family Planning Providers</h1>
-                <p class="mb-0 small text-muted">Score provider competence on counselling and clinical FP methods.</p>
-            </div>
-
-                <!-- Navigation Tabs -->
-                <ul class="nav nav-tabs mb-4" id="mainTabs" role="tablist">
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link active" id="new-tab" data-bs-toggle="tab" data-bs-target="#new" type="button">
-                            <i class="bi bi-plus-circle"></i> New Assessment
-                        </button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="history-tab" data-bs-toggle="tab" data-bs-target="#history" type="button">
-                            <i class="bi bi-clock-history"></i> Assessment History
-                        </button>
-                    </li>
-                </ul>
+                <div class="cl-seg" id="mainTabs" role="tablist">
+                    <button class="active" id="new-tab" data-bs-toggle="tab" data-bs-target="#new" type="button" role="tab" aria-controls="new" aria-selected="true">New Assessment</button>
+                    <button id="history-tab" data-bs-toggle="tab" data-bs-target="#history" type="button" role="tab" aria-controls="history" aria-selected="false">Assessment History</button>
+                </div>
 
                 <div class="tab-content" id="mainTabContent">
-                    <!-- New Assessment Tab -->
-                    <div class="tab-pane fade show active" id="new" role="tabpanel">
-                        <div class="card">
-                            <div class="card-body">
-                                <h5 class="card-title">Select Health Worker</h5>
-                                <form id="healthWorkerForm">
-                                    <div class="row mb-3">
-                                        <div class="col-md-2">
-                                            <label class="form-label">Region</label>
-                                            <select class="form-select" id="regionSelect">
-                                                <option value="">All Regions</option>
-                                            </select>
+                    <!-- New Assessment -->
+                    <div class="tab-pane fade show active" id="new" role="tabpanel" aria-labelledby="new-tab">
+                        <div class="cl-stack lg">
+                            <section class="cl-card">
+                                <div class="cl-card-head">
+                                    <div class="cl-step"><span class="cl-step-n" id="step1Badge">1</span><h2 class="cl-card-title">Select health worker</h2></div>
+                                    <span class="cl-card-meta">Narrow by location, then search by name</span>
+                                </div>
+                                <form id="healthWorkerForm" class="cl-stack" style="gap:20px" onsubmit="return false">
+                                    <div class="cl-form-grid">
+                                        <div class="cl-field">
+                                            <label class="cl-label" for="regionSelect">Region</label>
+                                            <select class="form-select" id="regionSelect"><option value="">All Regions</option></select>
                                         </div>
-                                        <div class="col-md-2">
-                                            <label class="form-label">District</label>
-                                            <select class="form-select" id="districtSelect" disabled>
-                                                <option value="">All Districts</option>
-                                            </select>
+                                        <div class="cl-field">
+                                            <label class="cl-label" for="districtSelect">District</label>
+                                            <select class="form-select" id="districtSelect" disabled><option value="">All Districts</option></select>
                                         </div>
-                                        <div class="col-md-2">
-                                            <label class="form-label">Subcounty</label>
-                                            <select class="form-select" id="subcountySelect" disabled>
-                                                <option value="">All Subcounties</option>
-                                            </select>
+                                        <div class="cl-field">
+                                            <label class="cl-label" for="subcountySelect">Subcounty</label>
+                                            <select class="form-select" id="subcountySelect" disabled><option value="">All Subcounties</option></select>
                                         </div>
-                                        <div class="col-md-2">
-                                            <label class="form-label">Facility</label>
-                                            <select class="form-select" id="facilitySelect" disabled>
-                                                <option value="">All Facilities</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-4">
-                                            <label class="form-label">Health Worker <span class="text-danger">*</span></label>
-                                            <div class="position-relative">
-                                                <input type="text" class="form-control" id="healthWorkerSearch" placeholder="Type to search health workers..." autocomplete="off">
-                                                <select class="form-select" id="healthWorkerSelect" required style="display: none;">
-                                                    <option value="">Select Health Worker...</option>
-                                                </select>
-                                                <div id="healthWorkerDropdown" class="position-absolute w-100 bg-white border rounded shadow-lg" style="max-height: 300px; overflow-y: auto; z-index: 1000; display: none; top: 100%; margin-top: 2px;">
-                                                    <!-- Options will be populated here -->
-                                                </div>
-                                            </div>
-                                            <small class="text-muted">Start typing to search</small>
+                                        <div class="cl-field">
+                                            <label class="cl-label" for="facilitySelect">Facility</label>
+                                            <select class="form-select" id="facilitySelect" disabled><option value="">All Facilities</option></select>
                                         </div>
                                     </div>
+                                    <div class="cl-field">
+                                        <label class="cl-label" for="healthWorkerSearch">Health Worker <span class="req">*</span></label>
+                                        <div class="hw-picker">
+                                            <div class="cl-search lg">
+                                                <i class="ti ti-search"></i>
+                                                <input type="text" id="healthWorkerSearch" placeholder="Type to search health workers..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="healthWorkerDropdown">
+                                            </div>
+                                            <select id="healthWorkerSelect" required hidden><option value="">Select Health Worker...</option></select>
+                                            <div id="healthWorkerDropdown" class="hw-dropdown" role="listbox"></div>
+                                        </div>
+                                        <p class="cl-help" id="hwHelp">Start typing to search</p>
+                                    </div>
+                                    <div id="selectedWorker" hidden></div>
                                 </form>
-                            </div>
-                        </div>
+                            </section>
 
-                        <div class="card">
-                            <div class="card-body">
-                                <h5 class="card-title">Select Assessment Type</h5>
-                                <div class="row" id="assessmentTypesContainer">
-                                    <!-- Assessment types will be loaded here -->
+                            <section class="cl-card">
+                                <div class="cl-card-head">
+                                    <div class="cl-step"><span class="cl-step-n idle" id="step2Badge">2</span><h2 class="cl-card-title">Select assessment type</h2></div>
+                                    <span class="cl-card-meta" id="typeCount">Loading…</span>
                                 </div>
-                            </div>
+                                <div class="cl-grid g3 type-grid" id="assessmentTypesContainer">
+                                    <div class="cl-skel" style="height:64px"></div>
+                                    <div class="cl-skel" style="height:64px"></div>
+                                    <div class="cl-skel" style="height:64px"></div>
+                                </div>
+                            </section>
                         </div>
                     </div>
 
-                    <!-- Assessment History Tab -->
-                    <div class="tab-pane fade" id="history" role="tabpanel">
-                        <div class="card">
-                            <div class="card-body">
-                                <h5 class="card-title">Health Workers with Assessments</h5>
-                                <div class="row mb-3">
-                                    <div class="col-md-4">
-                                        <label class="form-label">Start Date</label>
+                    <!-- Assessment History -->
+                    <div class="tab-pane fade" id="history" role="tabpanel" aria-labelledby="history-tab">
+                        <div class="cl-stack lg">
+                            <div class="cl-stats" id="historyStats" hidden></div>
+                            <section class="cl-card flush">
+                                <div class="cl-card-head">
+                                    <div>
+                                        <h2 class="cl-card-title">Health workers with assessments</h2>
+                                        <p class="cl-card-sub">Latest score per health worker. Open a row to see performance across all assessments.</p>
+                                    </div>
+                                    <span class="cl-chip-count" id="historyCount">—</span>
+                                </div>
+                                <div class="cl-toolbar history-toolbar">
+                                    <div class="cl-field">
+                                        <label class="cl-label" for="startDate">From</label>
                                         <input type="date" class="form-control" id="startDate">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label">End Date</label>
+                                    <div class="cl-field">
+                                        <label class="cl-label" for="endDate">To</label>
                                         <input type="date" class="form-control" id="endDate">
                                     </div>
-                                    <div class="col-md-4 d-flex align-items-end">
-                                        <button class="btn btn-primary" id="filterAssessments">
-                                            <i class="bi bi-funnel"></i> Filter
-                                        </button>
-                                        <button class="btn btn-secondary ms-2" id="clearFilters">
-                                            <i class="bi bi-x-circle"></i> Clear
-                                        </button>
-                                    </div>
+                                    <button class="cl-btn cl-btn-primary" id="filterAssessments" type="button"><i class="ti ti-filter"></i>Apply</button>
+                                    <button class="cl-btn cl-btn-quiet" id="clearFilters" type="button">Clear</button>
+                                    <span class="spacer"></span>
+                                    <label class="cl-search">
+                                        <i class="ti ti-search"></i>
+                                        <input type="search" id="historySearch" placeholder="Search name or facility" aria-label="Search health workers">
+                                    </label>
                                 </div>
                                 <div id="assessmentsList">
-                                    <div class="text-center py-5">
-                                        <div class="spinner-border text-primary" role="status">
-                                            <span class="visually-hidden">Loading...</span>
-                                        </div>
-                                    </div>
+                                    <div class="cl-loading"><span class="cl-spinner"></span>Loading…</div>
                                 </div>
-                            </div>
+                            </section>
                         </div>
                     </div>
                 </div>
+            </div>
         </main>
     </div>
+</div>
 
-    <script src="event-logger.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="navigation.js"></script>
-    <script src="app.js"></script>
-    <script src="admin-restrictions.js"></script>
-    <script>
-        // Check auth on page load
-        if (!localStorage.getItem('token')) {
-            window.location.href = '/';
-        }
-        function logout() {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            window.location.href = '/';
-        }
-        // Add auth header to all fetch requests
-        const originalFetch = window.fetch;
-        window.fetch = function(...args) {
-            const token = localStorage.getItem('token');
-            if (token && args[0].startsWith('/api/') && !args[0].includes('/auth/')) {
-                if (!args[1]) args[1] = {};
-                if (!args[1].headers) args[1].headers = {};
-                args[1].headers['Authorization'] = 'Bearer ' + token;
-            }
-            return originalFetch.apply(this, args);
-        };
-    </script>
+<script src="event-logger.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="navigation.js"></script>
+<script src="app.js"></script>
+<script src="admin-restrictions.js"></script>
 </body>
 </html>
-

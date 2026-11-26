@@ -1,13 +1,26 @@
+// RH SPARS — new visit (facility, visit details, supervision areas, submit)
+// The whole visit lives in sessionStorage[rhspars_draft] until it is submitted.
+// rhspars-assessment.js writes each domain's responses / notes / people / action plan into the same draft.
+if (!localStorage.getItem('token')) window.location.href = '/';
 sessionStorage.setItem('active_tool', 'rhspars');
 
 const DRAFT_KEY = 'rhspars_draft';
+const DOMAIN_RANK = { anc: 1, maternity: 2, fp: 3, commodities: 4, health_information: 5, general_facility: 6 };
+const DOMAIN_ICONS = {
+    anc: 'ti-heartbeat', maternity: 'ti-building-hospital', fp: 'ti-users',
+    commodities: 'ti-pill', health_information: 'ti-notebook', general_facility: 'ti-building'
+};
+const VISIT_FIELDS = ['supervisionType', 'nextSupervisionDate', 'assessmentCompletionDate', 'rhSupplier', 'facilityOwnership',
+    'primaryContactName', 'primaryContactPhone', 'primaryContactEmail', 'completedByName', 'completedByDesignation', 'completedByInstitution'];
+const TEXT_FIELDS = ['primaryContactName', 'completedByName', 'completedByDesignation', 'completedByInstitution'];
 
+let domainsCache = [];
+let domainsLoaded = false;
+
+// ------------------------------------------------------------------ draft
 function getDraft() {
-    try {
-        return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}');
-    } catch (e) {
-        return {};
-    }
+    try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}'); }
+    catch (e) { return {}; }
 }
 
 function saveDraft(patch) {
@@ -16,6 +29,9 @@ function saveDraft(patch) {
     return draft;
 }
 
+// ------------------------------------------------------------------ structure
+// Register (HIS) and infrastructure areas are stored under ANC / maternity / FP but are asked
+// once under Health information and General facility. Mirrors rhspars-assessment.js.
 function areaKind(area) {
     const name = (area.name || '').toLowerCase();
     if (name.includes('health information system')) return 'his';
@@ -25,31 +41,18 @@ function areaKind(area) {
 
 function areasShownFor(domain) {
     const own = domain.thematicAreas || [];
-    if (domain.code === 'health_information') {
-        const registers = [];
+    const borrowed = (kind) => {
+        const out = [];
         domainsCache.forEach(d => {
             if (d.code === 'anc' || d.code === 'maternity' || d.code === 'fp') {
-                (d.thematicAreas || []).forEach(area => {
-                    if (areaKind(area) === 'his') registers.push(area);
-                });
+                (d.thematicAreas || []).forEach(area => { if (areaKind(area) === kind) out.push(area); });
             }
         });
-        return registers.concat(own);
-    }
-    if (domain.code === 'general_facility') {
-        const infra = [];
-        domainsCache.forEach(d => {
-            if (d.code === 'anc' || d.code === 'maternity' || d.code === 'fp') {
-                (d.thematicAreas || []).forEach(area => {
-                    if (areaKind(area) === 'infra') infra.push(area);
-                });
-            }
-        });
-        return infra.concat(own);
-    }
-    if (domain.code === 'anc' || domain.code === 'maternity' || domain.code === 'fp') {
-        return own.filter(area => areaKind(area) === 'normal');
-    }
+        return out;
+    };
+    if (domain.code === 'health_information') return borrowed('his').concat(own.filter(a => areaKind(a) !== 'his'));
+    if (domain.code === 'general_facility') return borrowed('infra').concat(own.filter(a => areaKind(a) !== 'infra'));
+    if (domain.code === 'anc' || domain.code === 'maternity' || domain.code === 'fp') return own.filter(a => areaKind(a) === 'normal');
     return own;
 }
 
@@ -60,31 +63,37 @@ function answeredCountForDomain(draft, domain) {
     areasShownFor(domain).forEach(ta => {
         (ta.questions || []).forEach(q => {
             total++;
-            if (responses[String(q.id)] || responses[q.id]) answered++;
+            if (responses[String(q.id)]) answered++;
         });
     });
     return { total, answered };
 }
 
-async function api(path) {
-    const res = await fetch(path, { headers: authHeaders() });
-    if (res.status === 401) { logout(); throw new Error('Unauthorized'); }
-    if (!res.ok) throw new Error(await res.text());
-    const data = await res.json();
+// ------------------------------------------------------------------ utils
+async function apiList(path) {
+    const data = await CL.api(path);
     return Array.isArray(data) ? data : [];
 }
 
 function fillSelect(el, items, placeholder, selectedValue) {
-    const list = Array.isArray(items) ? items : [];
     el.innerHTML = `<option value="">${placeholder}</option>` +
-        list.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+        items.map(i => `<option value="${i.id}">${CL.esc(i.name)}</option>`).join('');
     el.disabled = false;
     if (selectedValue) el.value = String(selectedValue);
 }
 
+function resetSelect(el, placeholder) {
+    el.innerHTML = `<option value="">${placeholder}</option>`;
+    el.disabled = true;
+}
+
+function selectedText(el) {
+    return el.value ? (el.selectedOptions[0]?.text || '') : '';
+}
+
 function inferFacilityType(name) {
     const n = (name || '').toLowerCase();
-    if (!n || n === 'select facility') return '';
+    if (!n) return '';
     if (n.includes('national referral')) return 'National Referral Hospital';
     if (n.includes('regional')) return 'Regional Referral Hospital';
     if (n.includes('hospital')) return 'Hospital';
@@ -97,40 +106,19 @@ function inferFacilityType(name) {
 }
 
 function applyFacilityType() {
-    const facilityEl = document.getElementById('facilitySelect');
     const typeEl = document.getElementById('facilityTypeDetail');
-    const name = facilityEl.value ? (facilityEl.selectedOptions[0]?.text || '') : '';
-    typeEl.value = inferFacilityType(name);
-    typeEl.readOnly = !!typeEl.value;
+    const inferred = inferFacilityType(selectedText(document.getElementById('facilitySelect')));
+    if (inferred) typeEl.value = inferred;
+    else if (typeEl.readOnly) typeEl.value = '';
+    typeEl.readOnly = !!inferred;
+    typeEl.placeholder = document.getElementById('facilitySelect').value ? 'Type the facility level' : 'Filled when you select a facility';
 }
 
-function lettersOnly(value) {
-    return String(value || '').replace(/[0-9]/g, '');
-}
-
-function digitsOnly(value) {
-    return String(value || '').replace(/\D/g, '');
-}
-
-function isTextOnly(value) {
-    const v = String(value || '').trim();
-    return /[A-Za-z]/.test(v) && !/[0-9]/.test(v);
-}
-
-function isEmail(value) {
-    return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(String(value || '').trim());
-}
-
-function syncDateLimits() {
-    const today = todayISO();
-    const completion = document.getElementById('assessmentCompletionDate');
-    const next = document.getElementById('nextSupervisionDate');
-    completion.min = today;
-    if (completion.value && completion.value < today) completion.value = today;
-    const base = completion.value || today;
-    next.min = plusDaysISO(base, 1);
-    if (next.value && next.value < next.min) next.value = '';
-}
+const lettersOnly = (v) => String(v || '').replace(/[0-9]/g, '');
+const digitsOnly = (v) => String(v || '').replace(/\D/g, '');
+const isTextOnly = (v) => { const s = String(v || '').trim(); return /[A-Za-z]/.test(s) && !/[0-9]/.test(s); };
+const isPhone = (v) => /^0\d{6,9}$/.test(String(v || '').trim());
+const isEmail = (v) => /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(String(v || '').trim());
 
 function todayISO() {
     const d = new Date();
@@ -143,45 +131,128 @@ function plusDaysISO(iso, days) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
-function escAttr(value) {
-    return String(value || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function syncDateLimits() {
+    const today = todayISO();
+    const completion = document.getElementById('assessmentCompletionDate');
+    const next = document.getElementById('nextSupervisionDate');
+    completion.min = today;
+    if (completion.value && completion.value < today) completion.value = today;
+    next.min = plusDaysISO(completion.value || today, 1);
+    if (next.value && next.value < next.min) next.value = '';
 }
 
-function personRow(person) {
-    const p = person || {};
-    return `<div class="person-row border rounded p-2 mb-2">
-        <input class="form-control form-control-sm mb-1 p-name" placeholder="Name" value="${escAttr(p.fullName)}">
-        <input class="form-control form-control-sm mb-1 p-cadre" placeholder="Cadre / position" value="${escAttr(p.cadrePosition)}">
-        <input class="form-control form-control-sm mb-1 p-aff" placeholder="Affiliation" value="${escAttr(p.affiliation)}">
-        <div class="d-flex gap-1">
-            <input class="form-control form-control-sm p-contact" placeholder="Contact" value="${escAttr(p.contact)}">
-            <button type="button" class="btn btn-sm btn-outline-danger remove-row">×</button>
-        </div>
-    </div>`;
+// ------------------------------------------------------------------ choice controls (option cards / segmented)
+// Buttons in [data-choice="<selectId>"] drive a hidden <select> so the draft code can keep reading .value by id.
+function syncChoice(group) {
+    const value = document.getElementById(group.dataset.choice).value;
+    group.querySelectorAll('[data-value]').forEach(btn => {
+        const on = btn.dataset.value === value;
+        btn.classList.toggle('selected', on);
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
 }
 
-function actionRow(item) {
-    const a = item || {};
-    return `<div class="row g-1 action-row mb-2">
-        <div class="col-md-3"><input class="form-control form-control-sm ap-gap" placeholder="Gap identified" value="${escAttr(a.gapIdentified)}"></div>
-        <div class="col-md-3"><input class="form-control form-control-sm ap-action" placeholder="Action" value="${escAttr(a.actionRecommendation)}"></div>
-        <div class="col-md-2"><input class="form-control form-control-sm ap-mov" placeholder="Means of verification" value="${escAttr(a.meansOfVerification)}"></div>
-        <div class="col-md-2"><input class="form-control form-control-sm ap-person" placeholder="Responsible person" value="${escAttr(a.responsiblePerson)}"></div>
-        <div class="col-md-1"><input class="form-control form-control-sm ap-time" placeholder="Time frame" value="${escAttr(a.timeFrame)}"></div>
-        <div class="col-md-1"><button type="button" class="btn btn-sm btn-outline-danger remove-row">×</button></div>
-    </div>`;
+function bindChoices() {
+    document.querySelectorAll('[data-choice]').forEach(group => {
+        group.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-value]');
+            if (!btn) return;
+            const select = document.getElementById(group.dataset.choice);
+            select.value = btn.dataset.value;
+            select.dispatchEvent(new Event('change'));
+            syncChoice(group);
+        });
+        syncChoice(group);
+    });
 }
 
-function collectPeople(listId, personType) {
-    return [...document.querySelectorAll('#' + listId + ' .person-row')].map(row => ({
-        personType,
-        fullName: row.querySelector('.p-name').value.trim(),
-        cadrePosition: row.querySelector('.p-cadre').value.trim(),
-        affiliation: row.querySelector('.p-aff').value.trim(),
-        contact: row.querySelector('.p-contact').value.trim()
-    })).filter(p => p.fullName || p.cadrePosition || p.affiliation || p.contact);
+// Multi-select toggle groups: [data-multi="<inputId>"] buttons write a comma-separated value into a hidden input.
+function multiValues(input) {
+    return String(input.value || '').split(',').map(s => s.trim()).filter(Boolean);
 }
 
+function syncMulti(group) {
+    const picked = multiValues(document.getElementById(group.dataset.multi));
+    group.querySelectorAll('[data-value]').forEach(btn => {
+        const on = picked.includes(btn.dataset.value);
+        btn.classList.toggle('selected', on);
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+}
+
+function bindMulti() {
+    document.querySelectorAll('[data-multi]').forEach(group => {
+        group.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-value]');
+            if (!btn) return;
+            const input = document.getElementById(group.dataset.multi);
+            const picked = new Set(multiValues(input));
+            if (picked.has(btn.dataset.value)) picked.delete(btn.dataset.value); else picked.add(btn.dataset.value);
+            // keep a stable order (the order the buttons appear in)
+            input.value = [...group.querySelectorAll('[data-value]')].map(b => b.dataset.value).filter(v => picked.has(v)).join(',');
+            input.dispatchEvent(new Event('change'));
+            syncMulti(group);
+        });
+        syncMulti(group);
+    });
+}
+
+// ------------------------------------------------------------------ validation
+function visitProblems(draft) {
+    const problems = [];
+    [
+        ['facilityId', 'Facility'],
+        ['supervisionType', 'Supervision type'],
+        ['supervisionDate', 'Supervision date'],
+        ['nextSupervisionDate', 'Next supervision date'],
+        ['assessmentCompletionDate', 'Assessment completion date'],
+        ['rhSupplier', 'RH supplier / warehouse'],
+        ['facilityTypeDetail', 'Facility type'],
+        ['facilityOwnership', 'Facility ownership'],
+        ['primaryContactName', 'Primary contact person at site'],
+        ['primaryContactPhone', 'Telephone'],
+        ['primaryContactEmail', 'Email'],
+        ['completedByName', 'Completed by name'],
+        ['completedByDesignation', 'Designation of the Assessor'],
+        ['completedByInstitution', 'Institution / organisation of the Assessor']
+    ].forEach(([key, label]) => { if (!draft[key]) problems.push(label + ' is required'); });
+
+    if (draft.assessmentCompletionDate && draft.assessmentCompletionDate < todayISO()) {
+        problems.push('Assessment completion date cannot be before today');
+    }
+    if (draft.nextSupervisionDate && draft.assessmentCompletionDate && draft.nextSupervisionDate <= draft.assessmentCompletionDate) {
+        problems.push('Next supervision date must be after the assessment completion date');
+    }
+    [
+        ['primaryContactName', 'Primary contact person at site'],
+        ['completedByName', 'Completed by name'],
+        ['completedByDesignation', 'Designation of the Assessor'],
+        ['completedByInstitution', 'Institution / organisation of the Assessor']
+    ].forEach(([key, label]) => {
+        if (draft[key] && !isTextOnly(draft[key])) problems.push(label + ' must be text only');
+    });
+    if (draft.primaryContactPhone && !isPhone(draft.primaryContactPhone)) {
+        problems.push('Telephone must start with 0 and have 7 to 10 digits');
+    }
+    if (draft.primaryContactEmail && !isEmail(draft.primaryContactEmail)) {
+        problems.push('Email must be a valid address');
+    }
+    if (draft.rhSupplier && !String(draft.rhSupplier).split(',').every(s => s === 'NMS' || s === 'JMS')) {
+        problems.push('RH supplier / warehouse must be NMS, JMS or both');
+    }
+    return problems;
+}
+
+function showErrors(title, items) {
+    const box = document.getElementById('visitErrors');
+    if (!items || !items.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.innerHTML = `<b>${CL.esc(title)}</b><ul>${items.map(i => `<li>${CL.esc(i)}</li>`).join('')}</ul>`;
+    box.hidden = false;
+}
+
+// ------------------------------------------------------------------ draft sync
 function flattenDomainAttendees(draft) {
     const extras = draft.domainExtras || {};
     const rows = [];
@@ -202,137 +273,144 @@ function flattenDomainActionPlans(draft) {
     const rows = [];
     Object.keys(extras).forEach(domainId => {
         ((extras[domainId] || {}).actionPlan || []).forEach(item => {
-            if (Object.values(item).some(Boolean)) {
-                rows.push({ ...item, domainId: parseInt(domainId, 10) });
-            }
+            if (Object.values(item).some(Boolean)) rows.push({ ...item, domainId: parseInt(domainId, 10) });
         });
     });
     return rows;
 }
 
-function collectActionPlan() {
-    return [...document.querySelectorAll('#actionPlanList .action-row')].map(row => ({
-        gapIdentified: row.querySelector('.ap-gap').value.trim(),
-        actionRecommendation: row.querySelector('.ap-action').value.trim(),
-        meansOfVerification: row.querySelector('.ap-mov').value.trim(),
-        responsiblePerson: row.querySelector('.ap-person').value.trim(),
-        timeFrame: row.querySelector('.ap-time').value.trim()
-    })).filter(a => Object.values(a).some(Boolean));
-}
-
-function renderPeople() {
-    const draft = getDraft();
-    const people = draft.attendees || [];
-    const present = people.filter(p => p.personType === 'present');
-    const supervisors = people.filter(p => p.personType === 'supervisor');
-    document.getElementById('presentList').innerHTML = (present.length ? present : [{}]).map(personRow).join('');
-    document.getElementById('supervisorList').innerHTML = (supervisors.length ? supervisors : [{}]).map(personRow).join('');
-    const actions = draft.actionPlan && draft.actionPlan.length ? draft.actionPlan : [{}];
-    document.getElementById('actionPlanList').innerHTML = actions.map(actionRow).join('');
-}
-
 function syncVisitFieldsToDraft() {
+    const val = (id) => document.getElementById(id).value;
     const facilityEl = document.getElementById('facilitySelect');
     const observation = getDraft().observationNotes || {};
-    const observationText = Object.values(observation).filter(Boolean).join('\n');
     saveDraft({
-        regionId: document.getElementById('regionSelect').value || '',
-        districtId: document.getElementById('districtSelect').value || '',
-        subcountyId: document.getElementById('subcountySelect').value || '',
+        regionId: val('regionSelect') || '',
+        districtId: val('districtSelect') || '',
+        subcountyId: val('subcountySelect') || '',
         facilityId: facilityEl.value ? parseInt(facilityEl.value, 10) : null,
-        facilityName: facilityEl.value ? (facilityEl.selectedOptions[0]?.text || '') : '',
-        regionName: document.getElementById('regionSelect').value ? (document.getElementById('regionSelect').selectedOptions[0]?.text || '') : '',
-        districtName: document.getElementById('districtSelect').value ? (document.getElementById('districtSelect').selectedOptions[0]?.text || '') : '',
-        supervisionType: document.getElementById('supervisionType').value,
-        supervisionDate: document.getElementById('supervisionDate').value,
-        nextSupervisionDate: document.getElementById('nextSupervisionDate').value,
-        assessmentCompletionDate: document.getElementById('assessmentCompletionDate').value,
-        rhSupplier: document.getElementById('rhSupplier').value,
-        facilityTypeDetail: document.getElementById('facilityTypeDetail').value,
-        facilityOwnership: document.getElementById('facilityOwnership').value,
-        primaryContactName: document.getElementById('primaryContactName').value,
-        primaryContactPhone: document.getElementById('primaryContactPhone').value,
-        primaryContactEmail: document.getElementById('primaryContactEmail').value,
-        completedByName: document.getElementById('completedByName').value,
-        completedByDesignation: document.getElementById('completedByDesignation').value,
-        completedByInstitution: document.getElementById('completedByInstitution').value,
-        notes: observationText
+        facilityName: selectedText(facilityEl),
+        regionName: selectedText(document.getElementById('regionSelect')),
+        districtName: selectedText(document.getElementById('districtSelect')),
+        supervisionType: val('supervisionType'),
+        supervisionDate: val('supervisionDate'),
+        nextSupervisionDate: val('nextSupervisionDate'),
+        assessmentCompletionDate: val('assessmentCompletionDate'),
+        rhSupplier: val('rhSupplier'),
+        facilityTypeDetail: val('facilityTypeDetail'),
+        facilityOwnership: val('facilityOwnership'),
+        primaryContactName: val('primaryContactName'),
+        primaryContactPhone: val('primaryContactPhone'),
+        primaryContactEmail: val('primaryContactEmail'),
+        completedByName: val('completedByName'),
+        completedByDesignation: val('completedByDesignation'),
+        completedByInstitution: val('completedByInstitution'),
+        notes: Object.values(observation).filter(Boolean).join('\n')
     });
     renderDomainCards();
 }
 
-let domainsCache = [];
-
-async function loadDomains() {
-    domainsCache = await api('/api/rhspars/structure');
-    // structure returns array of domains (not empty-array helper needed if object)
-    if (!Array.isArray(domainsCache)) domainsCache = [];
-    renderDomainCards();
+// ------------------------------------------------------------------ rendering
+function setStep(id, state) {
+    const el = document.getElementById(id);
+    el.classList.toggle('done', state === 'done');
+    el.classList.toggle('idle', state === 'idle');
+    el.innerHTML = state === 'done' ? '<i class="ti ti-check"></i>' : el.id.replace(/\D/g, '');
 }
 
 function renderDomainCards() {
     const draft = getDraft();
     const hasFacility = !!draft.facilityId;
+    const detailsOk = hasFacility && visitProblems(draft).length === 0;
     const box = document.getElementById('domainCards');
+    const responses = draft.responses || {};
+    const answeredTotal = Object.keys(responses).length;
+
+    setStep('step1N', hasFacility ? 'done' : 'active');
+    setStep('step2N', detailsOk ? 'done' : (hasFacility ? 'active' : 'idle'));
+
+    if (!domainsLoaded) return;
     if (!domainsCache.length) {
-        box.innerHTML = '<div class="col-12 text-muted small">No domains loaded.</div>';
+        box.innerHTML = `<div style="grid-column:1/-1">${CL.empty('No supervision areas loaded', 'The RH SPARS structure could not be loaded.', 'ti-hierarchy-2')}</div>`;
         return;
     }
 
-    const domainRank = { anc: 1, maternity: 2, fp: 3, commodities: 4, health_information: 5, general_facility: 6 };
-    const orderedDomains = [...domainsCache].sort((a, b) => (domainRank[a.code] || 99) - (domainRank[b.code] || 99));
+    const ordered = [...domainsCache].sort((a, b) => (DOMAIN_RANK[a.code] || 99) - (DOMAIN_RANK[b.code] || 99));
     let domainsDone = 0;
-    box.innerHTML = orderedDomains.map(d => {
+    let qTotal = 0;
+    box.innerHTML = ordered.map((d, i) => {
         const { total, answered } = answeredCountForDomain(draft, d);
-        let status = 'Not started';
-        let cls = '';
-        if (!hasFacility) cls = 'disabled-card';
-        else if (answered === 0) status = `${total} questions`;
-        else if (answered >= total) {
-            status = `Complete · ${answered}/${total}`;
-            cls = 'done';
-            domainsDone++;
-        } else {
-            status = `In progress · ${answered}/${total}`;
-            cls = 'partial';
-        }
+        qTotal += total;
+        const pct = total ? (answered / total) * 100 : 0;
+        let pill = '<span class="cl-pill nodot sm">Not started</span>';
+        let cta = 'Start';
+        if (total && answered >= total) { pill = '<span class="cl-pill good sm">Complete</span>'; cta = 'Review'; domainsDone++; }
+        else if (answered > 0) { pill = '<span class="cl-pill warn sm">In progress</span>'; cta = 'Continue'; }
+        const tile = i % 2 ? 'cl-icon-tile sm' : 'cl-icon-tile sm teal';
         return `
-            <div class="col-md-4 col-lg-4">
-                <div class="moh-card domain-card ${cls}" data-domain-id="${d.id}" data-domain-code="${d.code}">
-                    <div class="d-flex justify-content-between align-items-start">
-                        <div class="moh-tile-icon" style="width:28px;height:28px;font-size:0.85rem;background:#e8f1fa;color:#1a6bb5">
-                            <i class="bi bi-folder2-open"></i>
-                        </div>
-                        <span class="small text-muted">${status}</span>
-                    </div>
-                    <h3 class="mt-2 mb-1" style="font-size:0.95rem">${d.name}</h3>
-                    <p class="small text-muted mb-2">${areasShownFor(d).length} thematic areas</p>
-                    <span class="moh-tile-cta" style="color:var(--moh-accent-blue)">Open thematic areas →</span>
+            <button type="button" class="rs-domain${hasFacility ? '' : ' locked'}" data-domain-id="${d.id}" data-domain-code="${CL.esc(d.code)}"
+                ${hasFacility ? '' : 'aria-disabled="true" title="Select a facility first"'}>
+                <div class="top">
+                    <span class="${tile}"><i class="ti ${DOMAIN_ICONS[d.code] || 'ti-folder-open'}"></i></span>
+                    ${pill}
                 </div>
-            </div>`;
+                <div class="cl-stack" style="gap:4px">
+                    <h3>${CL.esc(d.name)}</h3>
+                    <div class="meta">${areasShownFor(d).length} thematic areas · ${total} questions</div>
+                </div>
+                <div class="prog"><div class="cl-bar sm"><span style="width:${pct.toFixed(1)}%"></span></div>${answered}/${total}</div>
+                <div class="cta">${hasFacility ? cta : 'Select a facility first'} ${hasFacility ? '<i class="ti ti-arrow-right"></i>' : ''}</div>
+            </button>`;
     }).join('');
 
+    setStep('step3N', domainsDone === ordered.length ? 'done' : (detailsOk ? 'active' : 'idle'));
+
     document.getElementById('domainProgress').textContent = hasFacility
-        ? `${domainsDone}/${domainsCache.length} domains complete`
+        ? `${domainsDone} of ${ordered.length} areas complete${draft.facilityName ? ' · ' + draft.facilityName : ''}`
         : 'Select a facility first';
+    document.getElementById('answerProgress').textContent = answeredTotal
+        ? `${answeredTotal} of ${qTotal} questions answered`
+        : 'No answers yet';
+    document.getElementById('answerBar').style.width = (qTotal ? Math.min(100, answeredTotal / qTotal * 100) : 0).toFixed(1) + '%';
+    document.getElementById('submitVisitBtn').disabled = !(hasFacility && answeredTotal > 0);
 
-    const responses = draft.responses || {};
-    const anyAnswers = Object.keys(responses).length > 0;
-    document.getElementById('submitVisitBtn').disabled = !(hasFacility && anyAnswers);
-
-    box.querySelectorAll('.domain-card:not(.disabled-card)').forEach(card => {
-        card.addEventListener('click', () => {
-            syncVisitFieldsToDraft();
-            if (!getDraft().facilityId) {
-                alert('Select a facility first.');
-                return;
-            }
-            const domainId = card.getAttribute('data-domain-id');
-            window.location.href = 'rhspars-assessment.html?domainId=' + domainId;
-        });
-    });
+    renderDraftNotice(draft, answeredTotal);
 }
 
+function renderDraftNotice(draft, answeredTotal) {
+    const hasDraft = answeredTotal > 0 || !!draft.facilityId;
+    document.getElementById('discardDraftBtn').hidden = !hasDraft;
+    const notice = document.getElementById('draftNotice');
+    if (answeredTotal > 0) {
+        document.getElementById('draftNoticeText').textContent =
+            `Draft in progress${draft.facilityName ? ' for ' + draft.facilityName : ''}: ${answeredTotal} answers saved in this browser tab. Submit the visit to record it — closing the tab discards the draft.`;
+        notice.hidden = false;
+    } else {
+        notice.hidden = true;
+    }
+}
+
+function openDomain(card) {
+    syncVisitFieldsToDraft();
+    if (!getDraft().facilityId) {
+        CL.toast('Select a facility first.', 'warn');
+        document.getElementById('facilitySelect').focus();
+        return;
+    }
+    window.location.href = 'rhspars-assessment.html?domainId=' + card.getAttribute('data-domain-id');
+}
+
+async function loadDomains() {
+    try {
+        domainsCache = await apiList('/api/rhspars/structure');
+    } catch (e) {
+        domainsCache = [];
+        CL.toast('Could not load supervision areas: ' + e.message, 'bad');
+    }
+    domainsLoaded = true;
+    renderDomainCards();
+}
+
+// ------------------------------------------------------------------ geography + fields
 async function initGeo() {
     const draft = getDraft();
     const regionSelect = document.getElementById('regionSelect');
@@ -340,66 +418,48 @@ async function initGeo() {
     const subcountySelect = document.getElementById('subcountySelect');
     const facilitySelect = document.getElementById('facilitySelect');
 
-    const regions = await api('/api/regions');
-    fillSelect(regionSelect, regions, 'Select region', draft.regionId);
-
     const today = todayISO();
     const supervisionDate = document.getElementById('supervisionDate');
     supervisionDate.value = today;
     supervisionDate.readOnly = true;
     if (!draft.assessmentCompletionDate) document.getElementById('assessmentCompletionDate').value = today;
+    VISIT_FIELDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el && draft[id]) el.value = draft[id];
+    });
+    if (draft.facilityTypeDetail) document.getElementById('facilityTypeDetail').value = draft.facilityTypeDetail;
     syncDateLimits();
+    bindChoices();
+    bindMulti();
 
-    ['supervisionType','nextSupervisionDate','assessmentCompletionDate','rhSupplier','facilityOwnership','primaryContactName','primaryContactPhone','primaryContactEmail','completedByName','completedByDesignation','completedByInstitution']
-        .forEach(id => {
-            const el = document.getElementById(id);
-            if (el && draft[id]) el.value = draft[id];
-        });
-    syncDateLimits();
-
-    regionSelect.addEventListener('change', async function() {
-        districtSelect.innerHTML = '<option value="">Select district</option>';
-        districtSelect.disabled = true;
-        subcountySelect.innerHTML = '<option value="">Select subcounty</option>';
-        subcountySelect.disabled = true;
-        facilitySelect.innerHTML = '<option value="">Select facility</option>';
-        facilitySelect.disabled = true;
-        saveDraft({
-            regionId: this.value || '',
-            districtId: '',
-            subcountyId: '',
-            facilityId: null,
-            facilityName: '',
-            responses: getDraft().responses || {}
-        });
+    // Listeners
+    regionSelect.addEventListener('change', async function () {
+        resetSelect(districtSelect, 'Select district');
+        resetSelect(subcountySelect, 'Select subcounty');
+        resetSelect(facilitySelect, 'Select facility');
+        applyFacilityType();
+        saveDraft({ regionId: this.value || '', districtId: '', subcountyId: '', facilityId: null, facilityName: '' });
         renderDomainCards();
         if (!this.value) return;
-        const districts = await api('/api/districts/' + this.value);
-        fillSelect(districtSelect, districts, 'Select district');
+        fillSelect(districtSelect, await apiList('/api/districts/' + this.value), 'Select district');
     });
-
-    districtSelect.addEventListener('change', async function() {
-        subcountySelect.innerHTML = '<option value="">Select subcounty</option>';
-        subcountySelect.disabled = true;
-        facilitySelect.innerHTML = '<option value="">Select facility</option>';
-        facilitySelect.disabled = true;
+    districtSelect.addEventListener('change', async function () {
+        resetSelect(subcountySelect, 'Select subcounty');
+        resetSelect(facilitySelect, 'Select facility');
+        applyFacilityType();
         saveDraft({ districtId: this.value || '', subcountyId: '', facilityId: null, facilityName: '' });
         renderDomainCards();
         if (!this.value) return;
-        const subs = await api('/api/subcounties/' + this.value);
-        fillSelect(subcountySelect, subs, 'Select subcounty');
+        fillSelect(subcountySelect, await apiList('/api/subcounties/' + this.value), 'Select subcounty');
     });
-
-    subcountySelect.addEventListener('change', async function() {
-        facilitySelect.innerHTML = '<option value="">Select facility</option>';
-        facilitySelect.disabled = true;
+    subcountySelect.addEventListener('change', async function () {
+        resetSelect(facilitySelect, 'Select facility');
+        applyFacilityType();
         saveDraft({ subcountyId: this.value || '', facilityId: null, facilityName: '' });
         renderDomainCards();
         if (!this.value) return;
-        const facilities = await api('/api/facilities/' + this.value);
-        fillSelect(facilitySelect, facilities, 'Select facility');
+        fillSelect(facilitySelect, await apiList('/api/facilities/' + this.value), 'Select facility');
     });
-
     facilitySelect.addEventListener('change', () => {
         applyFacilityType();
         syncVisitFieldsToDraft();
@@ -408,106 +468,80 @@ async function initGeo() {
         syncDateLimits();
         syncVisitFieldsToDraft();
     });
-    ['supervisionType','supervisionDate','nextSupervisionDate','rhSupplier','facilityOwnership','primaryContactName','primaryContactPhone','primaryContactEmail','completedByName','completedByDesignation','completedByInstitution']
+    ['supervisionType', 'supervisionDate', 'nextSupervisionDate', 'rhSupplier', 'facilityOwnership', 'facilityTypeDetail',
+        'primaryContactName', 'primaryContactPhone', 'primaryContactEmail', 'completedByName', 'completedByDesignation', 'completedByInstitution']
         .forEach(id => document.getElementById(id).addEventListener('change', syncVisitFieldsToDraft));
-    ['primaryContactName','completedByName','completedByDesignation','completedByInstitution'].forEach(id => {
+    TEXT_FIELDS.forEach(id => {
         const el = document.getElementById(id);
         el.addEventListener('input', () => { el.value = lettersOnly(el.value); });
     });
     const phone = document.getElementById('primaryContactPhone');
-    phone.addEventListener('input', () => { phone.value = digitsOnly(phone.value); });
+    // Telephone: digits only, must begin with 0, at most 10 digits
+    phone.addEventListener('input', () => {
+        let v = digitsOnly(phone.value).slice(0, 10);
+        if (v && v[0] !== '0') v = '0' + v.slice(0, 9);
+        phone.value = v;
+    });
 
-    // Restore cascade from draft
+    // Load + restore cascade from draft
+    fillSelect(regionSelect, await apiList('/api/regions'), 'Select region', draft.regionId);
     if (draft.regionId) {
-        const districts = await api('/api/districts/' + draft.regionId);
-        fillSelect(districtSelect, districts, 'Select district', draft.districtId);
+        fillSelect(districtSelect, await apiList('/api/districts/' + draft.regionId), 'Select district', draft.districtId);
         if (draft.districtId) {
-            const subs = await api('/api/subcounties/' + draft.districtId);
-            fillSelect(subcountySelect, subs, 'Select subcounty', draft.subcountyId);
+            fillSelect(subcountySelect, await apiList('/api/subcounties/' + draft.districtId), 'Select subcounty', draft.subcountyId);
             if (draft.subcountyId) {
-                const facilities = await api('/api/facilities/' + draft.subcountyId);
-                fillSelect(facilitySelect, facilities, 'Select facility', draft.facilityId);
+                fillSelect(facilitySelect, await apiList('/api/facilities/' + draft.subcountyId), 'Select facility', draft.facilityId);
                 applyFacilityType();
+                if (draft.facilityTypeDetail && !document.getElementById('facilityTypeDetail').value) {
+                    document.getElementById('facilityTypeDetail').value = draft.facilityTypeDetail;
+                }
             }
         }
     }
-
     renderDomainCards();
 
-    // Apply admin-area UI lock after options exist
+    // Admin-area lock (needs the options to exist). Restrictions set values without firing change,
+    // so capture a locked facility into the draft afterwards.
     if (typeof applyAdminRestrictions === 'function') {
-        if (typeof window !== 'undefined') window.restrictionsApplied = false;
+        window.restrictionsApplied = false;
         await applyAdminRestrictions();
+        if (facilitySelect.value && String(facilitySelect.value) !== String(getDraft().facilityId || '')) {
+            applyFacilityType();
+            syncVisitFieldsToDraft();
+        }
     }
 }
 
-document.getElementById('submitVisitBtn').addEventListener('click', async function() {
+// ------------------------------------------------------------------ submit
+async function submitVisit() {
+    const btn = document.getElementById('submitVisitBtn');
     syncVisitFieldsToDraft();
     const draft = getDraft();
-    const missing = [];
-    [
-        ['facilityId', 'Facility'],
-        ['supervisionType', 'Supervision type'],
-        ['supervisionDate', 'Supervision date'],
-        ['nextSupervisionDate', 'Next supervision date'],
-        ['assessmentCompletionDate', 'Assessment completion date'],
-        ['rhSupplier', 'RH supplier / warehouse'],
-        ['facilityTypeDetail', 'Facility type'],
-        ['facilityOwnership', 'Facility ownership'],
-        ['primaryContactName', 'Primary contact person at site'],
-        ['primaryContactPhone', 'Telephone'],
-        ['primaryContactEmail', 'Email'],
-        ['completedByName', 'Completed by name'],
-        ['completedByDesignation', 'Designation'],
-        ['completedByInstitution', 'Institution / organisation']
-    ].forEach(([key, label]) => { if (!draft[key]) missing.push(label); });
-    const today = todayISO();
-    if (draft.assessmentCompletionDate && draft.assessmentCompletionDate < today) {
-        missing.push('Assessment completion date cannot be before today');
-    }
-    if (draft.nextSupervisionDate && draft.assessmentCompletionDate && draft.nextSupervisionDate <= draft.assessmentCompletionDate) {
-        missing.push('Next supervision date must be after the assessment completion date');
-    }
-    [
-        ['primaryContactName', 'Primary contact person at site'],
-        ['completedByName', 'Completed by name'],
-        ['completedByDesignation', 'Designation'],
-        ['completedByInstitution', 'Institution / organisation']
-    ].forEach(([key, label]) => {
-        if (draft[key] && !isTextOnly(draft[key])) missing.push(label + ' must be text only');
-    });
-    if (draft.primaryContactPhone && !/^\d{7,15}$/.test(draft.primaryContactPhone)) {
-        missing.push('Telephone must be numbers only');
-    }
-    if (draft.primaryContactEmail && !isEmail(draft.primaryContactEmail)) {
-        missing.push('Email must include letters and a valid address');
-    }
-    if (draft.rhSupplier && draft.rhSupplier !== 'NMS' && draft.rhSupplier !== 'JMS') {
-        missing.push('RH supplier / warehouse must be NMS or JMS');
-    }
-    if (missing.length) {
-        alert('Complete the visit details before submitting:\n• ' + missing.join('\n• '));
+
+    const problems = visitProblems(draft);
+    if (problems.length) {
+        showErrors('Complete the visit details before submitting', problems);
+        document.getElementById('visitDetailsCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
     }
     const responses = draft.responses || {};
     if (!Object.keys(responses).length) {
-        alert('Complete at least one thematic area before submitting.');
+        showErrors('Nothing to submit yet', ['Answer at least one supervision area before submitting.']);
+        return;
+    }
+    showErrors();
+
+    const incomplete = domainsCache.filter(d => {
+        const { total, answered } = answeredCountForDomain(draft, d);
+        return answered < total;
+    }).length;
+    if (incomplete > 0 &&
+        !confirm(`${incomplete} supervision area(s) are still incomplete. Unanswered questions are left out of scoring. Submit anyway?`)) {
         return;
     }
 
-    let incomplete = 0;
-    domainsCache.forEach(d => {
-        const { total, answered } = answeredCountForDomain(draft, d);
-        if (answered < total) incomplete++;
-    });
-    if (incomplete > 0) {
-        if (!confirm(`${incomplete} domain(s) still incomplete. Unanswered items are omitted from scoring. Submit anyway?`)) {
-            return;
-        }
-    }
-
-    this.disabled = true;
-    this.textContent = 'Submitting…';
+    btn.disabled = true;
+    btn.innerHTML = '<span class="cl-spinner" style="border-color:rgba(255,255,255,.35);border-top-color:#fff"></span> Submitting…';
 
     try {
         const body = {
@@ -516,6 +550,7 @@ document.getElementById('submitVisitBtn').addEventListener('click', async functi
             supervisionDate: draft.supervisionDate,
             nextSupervisionDate: draft.nextSupervisionDate,
             rhSupplier: draft.rhSupplier,
+            rhSuppliers: String(draft.rhSupplier || '').split(',').filter(Boolean),
             facilityTypeDetail: draft.facilityTypeDetail,
             facilityOwnership: draft.facilityOwnership,
             primaryContactName: draft.primaryContactName,
@@ -530,78 +565,56 @@ document.getElementById('submitVisitBtn').addEventListener('click', async functi
             actionPlan: flattenDomainActionPlans(draft),
             attendees: flattenDomainAttendees(draft)
         };
-        const res = await fetch('/api/rhspars/assessments', {
-            method: 'POST',
-            headers: authHeaders(),
-            body: JSON.stringify(body)
-        });
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.error || 'Submit failed');
-        }
-        const data = await res.json();
+        const data = await CL.api('/api/rhspars/assessments', { method: 'POST', body });
         sessionStorage.removeItem(DRAFT_KEY);
         window.location.href = 'rhspars-view.html?id=' + data.id;
     } catch (e) {
-        alert(e.message);
-        this.disabled = false;
-        this.innerHTML = '<i class="bi bi-check2"></i> Submit visit';
+        showErrors('Submit failed', [e.message || 'Submit failed']);
+        CL.toast(e.message || 'Submit failed', 'bad');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="ti ti-check"></i> Submit visit';
     }
+}
+
+// ------------------------------------------------------------------ recent visits
+async function loadRecent() {
+    const box = document.getElementById('recentList');
+    try {
+        const rows = (await apiList('/api/rhspars/assessments')).slice(0, 5);
+        if (!rows.length) {
+            box.innerHTML = CL.empty('No RH SPARS visits yet', 'Submitted visits will appear here.', 'ti-clipboard-heart');
+            return;
+        }
+        box.innerHTML = `<div class="cl-table-wrap"><table class="cl-table">
+            <thead><tr><th>Date</th><th>Facility</th><th style="min-width:180px">Facility score</th><th>Level</th><th></th></tr></thead>
+            <tbody>${rows.map(r => {
+                const pct = Number(r.grandPercentage) || 0;
+                return `<tr class="clickable" data-href="rhspars-view.html?id=${r.id}">
+                    <td class="muted">${CL.fmtDate(r.supervisionDate || r.createdAt)}</td>
+                    <td><div class="cl-cell-main"><div><div class="t">${CL.esc(r.facilityName)}</div><div class="s">${CL.esc(r.districtName || '')}</div></div></div></td>
+                    <td>${CL.scoreBar(pct, { size: 'sm' })}</td>
+                    <td>${CL.levelPill(r.performanceLevel || CL.tone(pct).label, true)}</td>
+                    <td class="num"><a class="cl-icon-btn" href="rhspars-view.html?id=${r.id}" aria-label="Open visit"><i class="ti ti-chevron-right"></i></a></td>
+                </tr>`;
+            }).join('')}</tbody></table></div>`;
+        box.querySelectorAll('tr[data-href]').forEach(tr => tr.addEventListener('click', (e) => {
+            if (!e.target.closest('a')) window.location.href = tr.dataset.href;
+        }));
+    } catch (e) {
+        box.innerHTML = CL.empty('Unable to load recent visits', e.message, 'ti-alert-triangle');
+    }
+}
+
+// ------------------------------------------------------------------ wire up
+document.getElementById('submitVisitBtn').addEventListener('click', submitVisit);
+document.getElementById('domainCards').addEventListener('click', (e) => {
+    const card = e.target.closest('.rs-domain');
+    if (card && !card.classList.contains('locked')) openDomain(card);
+});
+document.getElementById('discardDraftBtn').addEventListener('click', () => {
+    if (!confirm('Discard this draft visit? All answers, people and action plan entries entered so far will be removed.')) return;
+    sessionStorage.removeItem(DRAFT_KEY);
+    window.location.reload();
 });
 
-async function loadRecent() {
-    try {
-        const rows = await api('/api/rhspars/assessments');
-        const box = document.getElementById('recentList');
-        if (!rows.length) {
-            box.textContent = 'No RH SPARS visits yet.';
-            return;
-        }
-        box.innerHTML = `<table class="table table-sm mb-0"><thead><tr>
-            <th>Facility</th><th>Date</th><th>Grand %</th><th>Level</th><th></th></tr></thead><tbody>
-            ${rows.slice(0, 10).map(r => {
-                const level = r.performanceLevel || performanceLevelFromPct(Number(r.grandPercentage));
-                return `<tr>
-                <td>${r.facilityName}</td>
-                <td>${(r.supervisionDate || r.createdAt || '').toString().slice(0,10)}</td>
-                <td><strong>${Number(r.grandPercentage).toFixed(1)}%</strong></td>
-                <td><span class="badge ${performanceBadgeClass(level)}">${level}</span></td>
-                <td><a href="rhspars-view.html?id=${r.id}">Open</a></td>
-            </tr>`;
-            }).join('')}</tbody></table>`;
-    } catch (e) {
-        document.getElementById('recentList').textContent = 'Unable to load history.';
-    }
-}
-
-// Override api for structure (returns domains array) — loadRecent uses assessments which may not be array of plain objects with same helper
-async function loadRecentSafe() {
-    try {
-        const res = await fetch('/api/rhspars/assessments', { headers: authHeaders() });
-        if (res.status === 401) { logout(); return; }
-        const rows = await res.json();
-        const list = Array.isArray(rows) ? rows : [];
-        const box = document.getElementById('recentList');
-        if (!list.length) {
-            box.textContent = 'No RH SPARS visits yet.';
-            return;
-        }
-        box.innerHTML = `<table class="table table-sm mb-0"><thead><tr>
-            <th>Facility</th><th>Date</th><th>Grand %</th><th>Level</th><th></th></tr></thead><tbody>
-            ${list.slice(0, 10).map(r => {
-                const level = r.performanceLevel || performanceLevelFromPct(Number(r.grandPercentage));
-                return `<tr>
-                <td>${r.facilityName}</td>
-                <td>${(r.supervisionDate || r.createdAt || '').toString().slice(0,10)}</td>
-                <td><strong>${Number(r.grandPercentage).toFixed(1)}%</strong></td>
-                <td><span class="badge ${performanceBadgeClass(level)}">${level}</span></td>
-                <td><a href="rhspars-view.html?id=${r.id}">Open</a></td>
-            </tr>`;
-            }).join('')}</tbody></table>`;
-    } catch (e) {
-        document.getElementById('recentList').textContent = 'Unable to load history.';
-    }
-}
-
-if (!localStorage.getItem('token')) window.location.href = '/';
-Promise.all([initGeo(), loadDomains(), loadRecentSafe()]).catch(console.error);
+Promise.all([initGeo(), loadDomains(), loadRecent()]).catch(err => CL.toast(err.message || 'Failed to load page', 'bad'));

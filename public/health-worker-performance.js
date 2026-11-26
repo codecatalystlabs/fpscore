@@ -1,578 +1,351 @@
-// Health Worker Performance JavaScript
+// Health worker performance — overall score, thematic-area breakdown, question drawer, history.
+(function () {
+    'use strict';
 
-const API_BASE = '/api';
-let currentHealthWorkerId = null;
+    const esc = CL.esc;
+    const $ = (id) => document.getElementById(id);
 
-function getAuthHeaders(contentType = 'application/json') {
-    const headers = {};
-    const token = localStorage.getItem('token');
-    if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-    if (contentType) {
-        headers['Content-Type'] = contentType;
-    }
-    return headers;
-}
+    let healthWorkerId = null;
+    let history;               // all assessments for this worker (newest first); undefined until loaded
+    let loadSeq = 0;
 
-// Initialize on page load
-document.addEventListener('DOMContentLoaded', function() {
-    // Check authentication
-    const token = localStorage.getItem('token');
-    if (!token) {
-        alert('Please login to view health worker performance');
-        window.location.href = '/';
-        return;
-    }
-
-    const urlParams = new URLSearchParams(window.location.search);
-    currentHealthWorkerId = urlParams.get('id');
-    const startDate = urlParams.get('startDate');
-    const endDate = urlParams.get('endDate');
-    
-    if (window.EventLogger) {
-        window.EventLogger.log('performance', 'page_load', {
-            healthWorkerId: currentHealthWorkerId,
-            startDate: startDate,
-            endDate: endDate,
-            timestamp: new Date().toISOString()
-        });
-    }
-
-    if (!currentHealthWorkerId) {
-        alert('No health worker ID provided');
-        window.location.href = 'home.html';
-        return;
-    }
-
-    // Set date filters if provided
-    if (startDate) {
-        document.getElementById('startDate').value = startDate;
-    }
-    if (endDate) {
-        document.getElementById('endDate').value = endDate;
-    }
-
-    // Set report date
-    document.getElementById('reportDate').textContent = new Date().toLocaleDateString('en-US', { 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-    });
-
-    loadPerformance(currentHealthWorkerId);
-
-    // Add filter button handlers
-    document.getElementById('filterBtn').addEventListener('click', function() {
-        loadPerformance(currentHealthWorkerId);
-    });
-
-    document.getElementById('clearBtn').addEventListener('click', function() {
-        document.getElementById('startDate').value = '';
-        document.getElementById('endDate').value = '';
-        loadPerformance(currentHealthWorkerId);
-    });
-});
-
-// Load health worker performance
-let isLoadingPerformance = false;
-async function loadPerformance(healthWorkerId) {
-    // Prevent concurrent calls
-    if (isLoadingPerformance) {
-        return;
-    }
-    
-    isLoadingPerformance = true;
-    try {
-        const startDate = document.getElementById('startDate').value;
-        const endDate = document.getElementById('endDate').value;
-
-        const params = new URLSearchParams();
-        if (startDate) params.append('startDate', startDate);
-        if (endDate) params.append('endDate', endDate);
-
-        const response = await fetch(`${API_BASE}/health-workers/${healthWorkerId}/performance?${params.toString()}`, {
-            headers: getAuthHeaders(null)
-        });
-
-        if (!response.ok) {
-            if (response.status === 404) {
-                alert('Health worker not found');
-                window.location.href = 'home.html';
-                return;
-            }
-            throw new Error('Failed to load performance data');
+    function log(action, data) {
+        if (window.EventLogger) {
+            try { window.EventLogger.log('performance', action, Object.assign({ healthWorkerId, timestamp: new Date().toISOString() }, data || {})); } catch (e) { /* ignore */ }
         }
+    }
 
-        const data = await response.json();
-        const hw = data.healthWorker;
-        let thematicScores = data.thematicScores || [];
-        const avgScore = data.averageScore;
-        const assessedCount = data.assessedCount;
+    function dateParams() {
+        const p = new URLSearchParams();
+        const s = $('startDate').value, e = $('endDate').value;
+        if (s) p.append('startDate', s);
+        if (e) p.append('endDate', e);
+        return p;
+    }
 
-        // Deduplicate thematic scores by id
-        const seenIds = new Set();
-        thematicScores = thematicScores.filter(score => {
-            if (seenIds.has(score.id)) {
-                return false;
-            }
-            seenIds.add(score.id);
-            return true;
-        });
+    function inRange(dateStr) {
+        const s = $('startDate').value, e = $('endDate').value;
+        const d = String(dateStr || '').slice(0, 10);
+        if (s && d < s) return false;
+        if (e && d > e) return false;
+        return true;
+    }
 
-        // Update health worker info
-        document.getElementById('healthWorkerName').textContent = hw.fullName;
-        document.getElementById('facilityName').textContent = hw.facilityName || '-';
-        document.getElementById('regionName').textContent = hw.regionName || '-';
-        document.getElementById('districtName').textContent = hw.districtName || '-';
-        document.getElementById('subcountyName').textContent = hw.subcountyName || '-';
-        document.getElementById('email').textContent = hw.email || '-';
-        document.getElementById('phoneNumber').textContent = hw.phoneNumber || '-';
+    function pick(o, a, b) { return o[a] != null ? o[a] : o[b]; }
 
-        // Update average score in the third column
-        const avgScoreElement = document.getElementById('averageScore');
-        const avgScoreContainer = avgScoreElement ? avgScoreElement.closest('.col-md-4') : null;
-        
-        // Update the background color based on score
-        if (avgScoreContainer) {
-            const scoreDiv = avgScoreContainer.querySelector('div');
-            if (scoreDiv) {
-                if (avgScore >= 90) {
-                    scoreDiv.style.background = 'linear-gradient(135deg, #28a745 0%, #20c997 100%)';
-                } else if (avgScore >= 70) {
-                    scoreDiv.style.background = 'linear-gradient(135deg, #ffc107 0%, #fd7e14 100%)';
-                } else {
-                    scoreDiv.style.background = 'linear-gradient(135deg, #dc3545 0%, #c82333 100%)';
-                }
-            }
-        }
+    // ------------------------------------------------------------ init
+    function init() {
+        if (!localStorage.getItem('token')) { window.location.href = '/'; return; }
 
-        if (avgScoreElement) {
-            avgScoreElement.textContent = avgScore.toFixed(1) + '%';
-        }
-        const assessedCountElement = document.getElementById('assessedCount');
-        if (assessedCountElement) {
-            assessedCountElement.textContent = `Based on ${assessedCount} thematic area${assessedCount !== 1 ? 's' : ''} assessed`;
-        }
+        const qs = new URLSearchParams(window.location.search);
+        healthWorkerId = qs.get('id');
+        if (qs.get('startDate')) $('startDate').value = qs.get('startDate');
+        if (qs.get('endDate')) $('endDate').value = qs.get('endDate');
+        log('page_load', { startDate: qs.get('startDate'), endDate: qs.get('endDate') });
 
-        // Update thematic scores - display as cards in grid
-        const container = document.getElementById('thematicScoresContainer');
-        if (thematicScores.length === 0) {
-            container.innerHTML = '<div class="col-12"><p class="text-center text-muted py-5">No thematic area scores found for the selected date range.</p></div>';
+        if (!healthWorkerId) {
+            renderFatal('No health worker selected', 'Open a health worker from the register to see their performance.');
             return;
         }
 
-        container.innerHTML = '';
-        thematicScores.forEach(score => {
-            const div = document.createElement('div');
-            div.className = 'thematic-score';
-            div.dataset.thematicAreaId = score.id;
-            const progressClass = score.percentage >= 90 ? 'success' : 
-                                 score.percentage >= 70 ? 'warning' : 'danger';
-            const progressIcon = score.percentage >= 90 ? 'bi-check-circle-fill' : 
-                                score.percentage >= 70 ? 'bi-exclamation-circle-fill' : 'bi-x-circle-fill';
-            const borderColor = score.percentage >= 90 ? '#28a745' : 
-                               score.percentage >= 70 ? '#ffc107' : '#dc3545';
-            
-            div.innerHTML = `
-                <div class="text-center mb-3">
-                    <i class="bi ${progressIcon} text-${progressClass}" style="font-size: 2rem;"></i>
-                </div>
-                <h6 class="text-center mb-2" style="color: #495057; font-weight: 600; font-size: 0.95rem; min-height: 2.5rem;">
-                    ${score.name}
-                </h6>
-                <div class="text-center mb-3">
-                    <small class="text-muted d-block mb-2">
-                        <i class="bi bi-tag"></i> ${score.assessmentType}
-                    </small>
-                </div>
-                <div class="text-center mb-3">
-                    <div style="font-size: 2rem; font-weight: 700; color: ${borderColor};">
-                        ${score.percentage.toFixed(1)}%
-                    </div>
-                    <small class="text-muted d-block">${score.totalAchieved}/${score.totalPossible} points</small>
-                    <small class="text-muted">
-                        <i class="bi bi-clipboard-check"></i> ${score.assessmentCount} assessment${score.assessmentCount !== 1 ? 's' : ''}
-                    </small>
-                </div>
-                <div class="progress mb-2" style="height: 25px; border-radius: 8px; overflow: hidden; box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);">
-                    <div class="progress-bar bg-${progressClass}" role="progressbar" 
-                         style="width: ${score.percentage}%; font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; justify-content: center;">
-                        ${score.percentage.toFixed(1)}%
-                    </div>
-                </div>
-                <div class="text-center mt-3">
-                    <small class="text-muted" style="font-size: 0.75rem;">
-                        <i class="bi bi-cursor"></i> Click for details
-                    </small>
-                </div>
-            `;
-            // Add click handler
-            div.addEventListener('click', function() {
-                if (window.EventLogger) {
-                    window.EventLogger.log('performance', 'thematic_area_click', {
-                        healthWorkerId: currentHealthWorkerId,
-                        thematicAreaId: score.id,
-                        thematicAreaName: score.name,
-                        percentage: score.percentage,
-                        timestamp: new Date().toISOString()
-                    });
-                }
-                loadThematicAreaDetails(currentHealthWorkerId, score.id);
-            });
-            container.appendChild(div);
-        });
-    } catch (error) {
-        console.error('Error loading performance:', error);
-        alert(`Error loading performance data: ${error.message || 'Unknown error'}`);
-    } finally {
-        isLoadingPerformance = false;
+        $('btnNewAssessment').href = 'home.html?healthWorkerId=' + encodeURIComponent(healthWorkerId);
+        $('btnExport').addEventListener('click', exportReport);
+        $('filterBtn').addEventListener('click', refresh);
+        $('clearBtn').addEventListener('click', () => { $('startDate').value = ''; $('endDate').value = ''; refresh(); });
+
+        refresh();
+        loadHistory();
     }
-}
 
-// Load thematic area details
-async function loadThematicAreaDetails(healthWorkerId, thematicAreaId) {
-    try {
-        const startDate = document.getElementById('startDate').value;
-        const endDate = document.getElementById('endDate').value;
+    function refresh() {
+        $('clearBtn').hidden = !($('startDate').value || $('endDate').value);
+        loadPerformance();
+        renderHistory();
+    }
 
-        const params = new URLSearchParams();
-        if (startDate) params.append('startDate', startDate);
-        if (endDate) params.append('endDate', endDate);
+    function renderFatal(title, sub) {
+        $('healthWorkerName').textContent = 'Health worker';
+        $('lastAssessed').textContent = 'not available';
+        document.querySelector('.cl-page').innerHTML =
+            '<div class="cl-page-head"><div><div class="cl-crumb"><a href="health-workers.html">Health Workers</a> / Performance</div>' +
+            '<h1 class="cl-title">Health worker performance</h1></div></div>' +
+            '<section class="cl-card">' + CL.empty(title, sub, 'ti-user-x') +
+            '<div style="display:flex;justify-content:center"><a class="cl-btn cl-btn-ghost" href="health-workers.html"><i class="ti ti-arrow-left"></i> Back to health workers</a></div></section>';
+    }
 
-        const response = await fetch(`${API_BASE}/health-workers/${healthWorkerId}/thematic-areas/${thematicAreaId}/details?${params.toString()}`, {
-            headers: getAuthHeaders(null)
-        });
-
-        if (!response.ok) {
-            throw new Error('Failed to load thematic area details');
+    // ------------------------------------------------------------ performance
+    async function loadPerformance() {
+        const seq = ++loadSeq;
+        const container = $('thematicScoresContainer');
+        container.innerHTML = CL.loading('Loading thematic areas…');
+        let data;
+        try {
+            data = await CL.api('/api/health-workers/' + encodeURIComponent(healthWorkerId) + '/performance?' + dateParams().toString());
+        } catch (e) {
+            if (seq !== loadSeq) return;
+            if (/not found/i.test(e.message)) { renderFatal('Health worker not found', 'They may have been removed, or are outside your assigned areas.'); return; }
+            container.innerHTML = CL.empty('Could not load performance', e.message, 'ti-alert-octagon');
+            return;
         }
+        if (seq !== loadSeq) return;
 
-        const data = await response.json();
-        const ta = data.thematicArea;
-        const performance = data.performance;
-        const assessments = data.assessments || [];
-        const yesQuestions = data.yesQuestions || [];
-        const noQuestions = data.noQuestions || [];
-        const naQuestions = data.naQuestions || [];
-        const allQuestions = data.allQuestions || [];
+        const hw = data.healthWorker || {};
+        const seen = new Set();
+        const scores = (data.thematicScores || []).filter(s => !seen.has(s.id) && seen.add(s.id));
+        const avg = Number(data.averageScore) || 0;
+        const count = Number(data.assessedCount) || 0;
 
-        // Update modal title
-        document.getElementById('thematicAreaModalTitle').textContent = ta.name;
+        // Profile
+        $('healthWorkerName').textContent = hw.fullName || 'Health worker';
+        document.title = (hw.fullName || 'Health worker') + ' · Performance';
+        $('hwAvatar').textContent = CL.initials(hw.fullName);
+        $('facilityName').textContent = hw.facilityName || '—';
+        $('locationLine').textContent = [hw.subcountyName, hw.districtName, hw.regionName].filter(Boolean).join(' · ') || '—';
+        $('email').textContent = hw.email || '—';
+        $('phoneNumber').textContent = hw.phoneNumber || '—';
 
-        // Build modal content
-        const content = document.getElementById('thematicAreaDetailsContent');
-        const progressClass = performance.percentage >= 90 ? 'success' : 
-                             performance.percentage >= 70 ? 'warning' : 'danger';
-
-        let html = `
-            <div class="mb-4 text-center">
-                <h4 class="mb-2" style="color: #667eea; font-weight: 600;">${ta.name}</h4>
-                <p class="text-muted mb-0"><i class="bi bi-tag"></i> ${ta.assessmentType}</p>
-            </div>
-
-            <div class="card mb-4" style="border: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);">
-                <div class="card-body p-4">
-                    <h5 class="card-title mb-4" style="color: #495057; font-weight: 600;">
-                        <i class="bi bi-graph-up-arrow"></i> Performance Summary
-                    </h5>
-                    <div class="row g-3 mb-4">
-                        <div class="col-md-3">
-                            <div class="performance-metric" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;">
-                                <h3 style="color: white;">${performance.percentage.toFixed(1)}%</h3>
-                                <small style="color: rgba(255,255,255,0.9);">Score</small>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="performance-metric" style="background: #f8f9fa; border: 2px solid #e9ecef;">
-                                <h3 style="color: #495057;">${performance.totalAchieved}/${performance.totalPossible}</h3>
-                                <small class="text-muted">Points</small>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="performance-metric" style="background: #d4edda; border: 2px solid #c3e6cb;">
-                                <h3 style="color: #155724;">${performance.yesCount}</h3>
-                                <small style="color: #155724;">Yes</small>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="performance-metric" style="background: #f8d7da; border: 2px solid #f5c6cb;">
-                                <h3 style="color: #721c24;">${performance.noCount}</h3>
-                                <small style="color: #721c24;">No</small>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="performance-metric" style="background: #e2e3e5; border: 2px solid #d6d8db;">
-                                <h3 style="color: #383d41;">${performance.naCount}</h3>
-                                <small style="color: #383d41;">N/A</small>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="progress" style="height: 35px; border-radius: 10px; overflow: hidden; box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);">
-                        <div class="progress-bar bg-${progressClass}" role="progressbar" 
-                             style="width: ${performance.percentage}%; font-weight: 600; font-size: 1rem; display: flex; align-items: center; justify-content: center;">
-                            ${performance.percentage.toFixed(1)}%
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        // Show all assessments for this thematic area
-        html += `
-            <div class="card mb-4">
-                <div class="section-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-                    <i class="bi bi-clipboard-data"></i>
-                    <span>All Assessments for This Thematic Area ${assessments && assessments.length > 0 ? `(${assessments.length})` : '(0)'}</span>
-                </div>
-                <div class="card-body">
-        `;
-        
-        if (assessments && assessments.length > 0) {
-            assessments.forEach((assessment, index) => {
-                const assessmentDate = new Date(assessment.createdAt).toLocaleDateString('en-US', { 
-                    year: 'numeric', 
-                    month: 'short', 
-                    day: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                });
-                const assessmentProgressClass = assessment.percentageScore >= 90 ? 'success' : 
-                                                assessment.percentageScore >= 70 ? 'warning' : 'danger';
-                const scoreColor = assessment.percentageScore >= 90 ? '#28a745' : 
-                                   assessment.percentageScore >= 70 ? '#ffc107' : '#dc3545';
-                html += `
-                    <div class="card mb-3" style="border: 2px solid #e9ecef; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); transition: all 0.2s;">
-                        <div class="card-body p-3">
-                            <div class="d-flex justify-content-between align-items-start mb-2">
-                                <div class="flex-grow-1">
-                                    <h6 class="mb-1" style="color: #495057; font-weight: 600;">
-                                        <i class="bi bi-file-earmark-check text-primary"></i> Assessment #${assessments.length - index}
-                                    </h6>
-                                    <small class="text-muted d-block mb-2">
-                                        <i class="bi bi-calendar3"></i> ${assessmentDate}
-                                    </small>
-                                    ${assessment.assessmentType ? `<small class="text-muted d-block mb-1"><i class="bi bi-tag"></i> ${assessment.assessmentType}</small>` : ''}
-                                </div>
-                                <div class="text-end ms-3">
-                                    <div style="font-size: 1.75rem; font-weight: 700; color: ${scoreColor};">
-                                        ${(assessment.percentageScore || 0).toFixed(1)}%
-                                    </div>
-                                    <small class="text-muted d-block">${assessment.achievedScore || 0}/${assessment.possibleScore || 0} points</small>
-                                </div>
-                            </div>
-                            <div class="progress mb-3" style="height: 25px; border-radius: 8px; overflow: hidden; box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);">
-                                <div class="progress-bar bg-${assessmentProgressClass}" role="progressbar" 
-                                     style="width: ${assessment.percentageScore || 0}%; font-weight: 600; font-size: 0.85rem; display: flex; align-items: center; justify-content: center;">
-                                    ${(assessment.percentageScore || 0).toFixed(1)}%
-                                </div>
-                            </div>
-                            <div class="row g-2">
-                                ${assessment.assessorName ? `
-                                    <div class="col-12">
-                                        <small class="text-muted">
-                                            <i class="bi bi-person-check"></i> <strong>Assessor:</strong> ${assessment.assessorName}
-                                        </small>
-                                    </div>
-                                ` : ''}
-                                ${assessment.notes ? `
-                                    <div class="col-12">
-                                        <small class="text-muted">
-                                            <i class="bi bi-sticky"></i> <strong>Notes:</strong> ${assessment.notes}
-                                        </small>
-                                    </div>
-                                ` : ''}
-                            </div>
-                        </div>
-                    </div>
-                `;
-            });
+        // Hero
+        const t = CL.tone(avg);
+        const big = $('averageScore');
+        const bar = $('averageBar');
+        if (count) {
+            big.textContent = avg.toFixed(1) + '%';
+            big.className = 'big tone-' + t.key;
+            $('levelPill').innerHTML = CL.levelPill(t.label);
+            bar.className = t.key;
+            bar.style.width = Math.max(0, Math.min(100, avg)).toFixed(1) + '%';
         } else {
-            html += `
-                <div class="text-center py-4">
-                    <i class="bi bi-inbox" style="font-size: 3rem; color: #dee2e6;"></i>
-                    <p class="text-muted mt-3">No assessments found for this thematic area in the selected date range.</p>
-                </div>
-            `;
+            big.textContent = '—';
+            big.className = 'big text-faint';
+            $('levelPill').innerHTML = '<span class="cl-pill nodot">No results</span>';
+            bar.style.width = '0';
         }
-        html += `</div></div>`;
+        $('assessedCount').textContent = 'Based on ' + count + ' thematic area' + (count === 1 ? '' : 's') + ' assessed' +
+            (($('startDate').value || $('endDate').value) ? ' in the selected period' : '');
 
-        // Questions answered Yes
-        if (yesQuestions.length > 0) {
-            html += `
-                <div class="card mb-4">
-                    <div class="section-header bg-success">
-                        <i class="bi bi-check-circle-fill"></i>
-                        <span>Questions Answered Yes (${yesQuestions.length})</span>
-                    </div>
-                    <div class="card-body">
-            `;
-            yesQuestions.forEach(q => {
-                const latestResponse = q.responses && q.responses.length > 0 ? q.responses[0] : null;
-                html += `
-                    <div class="question-item yes">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
-                            <div class="flex-grow-1">
-                                <div class="question-text mb-2">
-                                    <strong>${q.text}</strong>
-                                </div>
-                                <div class="d-flex flex-wrap gap-2">
-                                    ${q.isCritical ? '<span class="badge bg-danger"><i class="bi bi-exclamation-triangle"></i> Critical</span>' : ''}
-                                    ${q.isImportant ? '<span class="badge bg-warning text-dark"><i class="bi bi-star"></i> Important</span>' : ''}
-                                    <span class="badge bg-secondary"><i class="bi bi-trophy"></i> ${q.scoreWeight} points</span>
-                                </div>
-                            </div>
-                            ${latestResponse ? `<span class="response-badge yes ms-3"><i class="bi bi-check-circle"></i> ${latestResponse.response}</span>` : ''}
-                        </div>
-                        ${latestResponse ? `<div class="mt-2"><small class="text-muted"><i class="bi bi-calendar"></i> Last answered: ${new Date(latestResponse.date).toLocaleDateString()}</small></div>` : ''}
-                    </div>
-                `;
-            });
-            html += `</div></div>`;
+        // Rows
+        if (!scores.length) {
+            container.innerHTML = CL.empty('No thematic area scores', ($('startDate').value || $('endDate').value)
+                ? 'No assessments fall in the selected period.' : 'This health worker has not been assessed yet.', 'ti-clipboard');
+            return;
         }
-
-        // Questions answered No
-        if (noQuestions.length > 0) {
-            html += `
-                <div class="card mb-4">
-                    <div class="section-header bg-danger">
-                        <i class="bi bi-x-circle-fill"></i>
-                        <span>Questions Answered No (${noQuestions.length})</span>
-                    </div>
-                    <div class="card-body">
-            `;
-            noQuestions.forEach(q => {
-                const latestResponse = q.responses && q.responses.length > 0 ? q.responses[0] : null;
-                html += `
-                    <div class="question-item no">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
-                            <div class="flex-grow-1">
-                                <div class="question-text mb-2">
-                                    <strong>${q.text}</strong>
-                                </div>
-                                <div class="d-flex flex-wrap gap-2">
-                                    ${q.isCritical ? '<span class="badge bg-danger"><i class="bi bi-exclamation-triangle"></i> Critical</span>' : ''}
-                                    ${q.isImportant ? '<span class="badge bg-warning text-dark"><i class="bi bi-star"></i> Important</span>' : ''}
-                                    <span class="badge bg-secondary"><i class="bi bi-trophy"></i> ${q.scoreWeight} points</span>
-                                </div>
-                            </div>
-                            ${latestResponse ? `<span class="response-badge no ms-3"><i class="bi bi-x-circle"></i> ${latestResponse.response}</span>` : ''}
-                        </div>
-                        ${latestResponse ? `<div class="mt-2"><small class="text-muted"><i class="bi bi-calendar"></i> Last answered: ${new Date(latestResponse.date).toLocaleDateString()}</small></div>` : ''}
-                    </div>
-                `;
-            });
-            html += `</div></div>`;
-        }
-
-        // Questions answered N/A
-        if (naQuestions.length > 0) {
-            html += `
-                <div class="card mb-4">
-                    <div class="section-header bg-secondary">
-                        <i class="bi bi-dash-circle-fill"></i>
-                        <span>Questions Answered N/A (${naQuestions.length})</span>
-                    </div>
-                    <div class="card-body">
-            `;
-            naQuestions.forEach(q => {
-                const latestResponse = q.responses && q.responses.length > 0 ? q.responses[0] : null;
-                html += `
-                    <div class="question-item na">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
-                            <div class="flex-grow-1">
-                                <div class="question-text mb-2">
-                                    <strong>${q.text}</strong>
-                                </div>
-                                <div class="d-flex flex-wrap gap-2">
-                                    ${q.isCritical ? '<span class="badge bg-danger"><i class="bi bi-exclamation-triangle"></i> Critical</span>' : ''}
-                                    ${q.isImportant ? '<span class="badge bg-warning text-dark"><i class="bi bi-star"></i> Important</span>' : ''}
-                                    <span class="badge bg-secondary"><i class="bi bi-trophy"></i> ${q.scoreWeight} points</span>
-                                </div>
-                            </div>
-                            ${latestResponse ? `<span class="response-badge na ms-3"><i class="bi bi-dash-circle"></i> ${latestResponse.response}</span>` : ''}
-                        </div>
-                        ${latestResponse ? `<div class="mt-2"><small class="text-muted"><i class="bi bi-calendar"></i> Last answered: ${new Date(latestResponse.date).toLocaleDateString()}</small></div>` : ''}
-                    </div>
-                `;
-            });
-            html += `</div></div>`;
-        }
-
-        // All questions with all responses (only show questions that have responses)
-        if (allQuestions && allQuestions.length > 0) {
-            html += `
-                <div class="card">
-                    <div class="section-header" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-                        <i class="bi bi-list-ul"></i>
-                        <span>All Questions and Responses</span>
-                    </div>
-                    <div class="card-body">
-            `;
-            allQuestions.forEach((q, index) => {
-                if (!q.responses || q.responses.length === 0) {
-                    return; // Skip questions without responses
-                }
-                html += `
-                    <div class="question-item mb-4" style="border-left: 4px solid #667eea;">
-                        <div class="mb-3">
-                            <div class="d-flex justify-content-between align-items-start mb-2">
-                                <div class="flex-grow-1">
-                                    <div class="question-text mb-2">
-                                        <strong style="color: #495057;">${q.text}</strong>
-                                    </div>
-                                    <div class="d-flex flex-wrap gap-2">
-                                        ${q.isCritical ? '<span class="badge bg-danger"><i class="bi bi-exclamation-triangle"></i> Critical</span>' : ''}
-                                        ${q.isImportant ? '<span class="badge bg-warning text-dark"><i class="bi bi-star"></i> Important</span>' : ''}
-                                        <span class="badge bg-secondary"><i class="bi bi-trophy"></i> ${q.scoreWeight} points</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="responses mt-3">
-                            <h6 class="mb-3" style="color: #6c757d; font-size: 0.85rem; font-weight: 600;">
-                                <i class="bi bi-clock-history"></i> Response History (${q.responses.length})
-                            </h6>
-                `;
-                q.responses.forEach(r => {
-                    const badgeClass = r.response === 'Yes' ? 'yes' : r.response === 'No' ? 'no' : 'na';
-                    html += `
-                        <div class="response-item">
-                            <div class="d-flex align-items-center gap-3">
-                                <span class="response-badge ${badgeClass}">
-                                    <i class="bi ${r.response === 'Yes' ? 'bi-check-circle' : r.response === 'No' ? 'bi-x-circle' : 'bi-dash-circle'}"></i>
-                                    ${r.response}
-                                </span>
-                                <span class="text-muted" style="font-size: 0.85rem;">
-                                    <i class="bi bi-calendar3"></i> ${new Date(r.date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
-                                </span>
-                            </div>
-                            <div>
-                                <span class="badge bg-info text-white">
-                                    <i class="bi bi-star-fill"></i> ${r.pointsEarned} points
-                                </span>
-                            </div>
-                        </div>
-                    `;
-                });
-                html += `</div></div>`;
-                if (index < allQuestions.length - 1) {
-                    html += `<hr style="margin: 1.5rem 0; opacity: 0.3;">`;
-                }
-            });
-            html += `</div></div>`;
-        }
-
-        content.innerHTML = html;
-
-        // Show modal
-        const modal = new bootstrap.Modal(document.getElementById('thematicAreaModal'));
-        modal.show();
-    } catch (error) {
-        console.error('Error loading thematic area details:', error);
-        alert(`Error loading thematic area details: ${error.message || 'Unknown error'}`);
+        container.innerHTML = scores.map((s, i) => {
+            const pct = Number(s.percentage) || 0;
+            return '<div class="cl-row clickable hp-ta-grid" data-i="' + i + '" role="button" tabindex="0">' +
+                '<div class="hp-ta-name"><b>' + esc(s.name) + '</b><span>' + esc(s.assessmentType) +
+                ' · ' + s.assessmentCount + ' assessment' + (s.assessmentCount === 1 ? '' : 's') + '</span></div>' +
+                '<div class="hp-score">' + CL.scoreBar(pct) + '</div>' +
+                '<div class="hp-pts">' + CL.fmtNum(s.totalAchieved) + ' / ' + CL.fmtNum(s.totalPossible) + '</div>' +
+                '<div class="hp-status">' + CL.pctPill(pct) + '</div>' +
+                '<i class="ti ti-chevron-right hp-chev"></i></div>';
+        }).join('');
+        container.querySelectorAll('[data-i]').forEach(row => {
+            const open = () => {
+                const s = scores[Number(row.dataset.i)];
+                log('thematic_area_click', { thematicAreaId: s.id, thematicAreaName: s.name, percentage: s.percentage });
+                openThematicArea(s);
+            };
+            row.addEventListener('click', open);
+            row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+        });
     }
-}
 
+    // ------------------------------------------------------------ drawer: questions & responses
+    function responsePill(r) {
+        if (r === 'Yes') return '<span class="cl-pill good">Yes</span>';
+        if (r === 'No') return '<span class="cl-pill bad">No</span>';
+        return '<span class="cl-pill nodot">N/A</span>';
+    }
+    function weightTag(w) {
+        w = Number(w) || 0;
+        if (w >= 10) return '<span class="cl-tag crit">Critical · ' + w + ' pts</span>';
+        if (w >= 5) return '<span class="cl-tag imp">Important · ' + w + ' pts</span>';
+        return '<span class="cl-tag">' + w + ' pts</span>';
+    }
+
+    async function openThematicArea(score) {
+        const drawer = CL.drawer({
+            eyebrow: score.assessmentType,
+            title: score.name,
+            body: CL.loading('Loading questions…'),
+            wide: true
+        });
+        let data;
+        try {
+            data = await CL.api('/api/health-workers/' + encodeURIComponent(healthWorkerId) + '/thematic-areas/' + score.id + '/details?' + dateParams().toString());
+        } catch (e) {
+            drawer.querySelector('.cl-drawer-body').innerHTML = CL.empty('Could not load details', e.message, 'ti-alert-octagon');
+            return;
+        }
+        if (!document.body.contains(drawer)) return; // closed meanwhile
+
+        const perf = data.performance || {};
+        const pct = Number(perf.percentage) || 0;
+        const t = CL.tone(pct);
+        // Questions with their response history (newest first). allQuestions arrives without
+        // responses from the API, so build the list from the grouped arrays.
+        const questions = [].concat(data.yesQuestions || [], data.noQuestions || [], data.naQuestions || [])
+            .filter(q => q.responses && q.responses.length)
+            .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+        const assessments = data.assessments || [];
+
+        const head =
+            '<div class="hp-dsum"><span class="pct tone-' + t.key + '">' + pct.toFixed(1) + '%</span>' + CL.levelPill(t.label) +
+            '<span class="text-muted" style="font-size:13px">' + CL.fmtNum(perf.totalAchieved) + ' of ' + CL.fmtNum(perf.totalPossible) + ' points</span></div>' +
+            '<div class="cl-bar lg"><span class="' + t.key + '" style="width:' + Math.min(100, pct).toFixed(1) + '%"></span></div>' +
+            '<div class="hp-counts">' +
+            '<div><div class="k">Yes</div><div class="v tone-good">' + (perf.yesCount || 0) + '</div></div>' +
+            '<div><div class="k">No</div><div class="v tone-bad">' + (perf.noCount || 0) + '</div></div>' +
+            '<div><div class="k">N/A</div><div class="v">' + (perf.naCount || 0) + '</div></div>' +
+            '<div><div class="k">Assessments</div><div class="v">' + (perf.assessmentCount || 0) + '</div></div></div>' +
+            '<div class="cl-seg sm" role="tablist">' +
+            '<button type="button" class="active" data-f="all">All · ' + questions.length + '</button>' +
+            '<button type="button" data-f="No">No · ' + (data.noQuestions || []).length + '</button>' +
+            '<button type="button" data-f="Yes">Yes · ' + (data.yesQuestions || []).length + '</button>' +
+            '<button type="button" data-f="NA">N/A · ' + (data.naQuestions || []).length + '</button></div>';
+
+        const qHtml = questions.map(q => {
+            const latest = q.responses[0];
+            const older = q.responses.slice(1);
+            return '<div class="cl-q" data-r="' + esc(latest.response) + '">' +
+                '<div style="min-width:0">' +
+                '<div class="cl-q-text' + (Number(q.scoreWeight) >= 10 || q.isCritical ? ' critical' : '') + '">' + esc(q.text) + '</div>' +
+                '<div class="cl-q-meta">' + weightTag(q.scoreWeight) +
+                '<span>Earned ' + latest.pointsEarned + ' pts</span>' +
+                '<span><i class="ti ti-calendar"></i> Last answered ' + CL.fmtDate(latest.date) + '</span></div>' +
+                (older.length ? '<div class="hp-q-hist">' + older.map(r =>
+                    '<span>' + CL.fmtDate(r.date) + ' · ' + esc(r.response === 'NA' ? 'N/A' : r.response) + ' · ' + r.pointsEarned + ' pts</span>').join('') + '</div>' : '') +
+                '</div>' + responsePill(latest.response) + '</div>';
+        }).join('');
+
+        const aHtml = assessments.map(a => {
+            const ap = Number(a.percentageScore) || 0;
+            return '<div class="hp-assess">' +
+                '<div class="cl-between"><div><b>' + CL.fmtDateTime(a.createdAt) + '</b>' +
+                (a.assessmentType ? '<span class="text-muted" style="font-size:13px"> · ' + esc(a.assessmentType) + '</span>' : '') + '</div>' +
+                '<span class="hp-pts">' + a.achievedScore + ' / ' + a.possibleScore + ' pts</span></div>' +
+                CL.scoreBar(ap, { size: 'sm' }) +
+                ((a.assessorName || a.notes) ? '<div class="cl-q-meta" style="margin-top:0">' +
+                    (a.assessorName ? '<span><i class="ti ti-user-check"></i> ' + esc(a.assessorName) + '</span>' : '') +
+                    (a.notes ? '<span><i class="ti ti-note"></i> ' + esc(a.notes) + '</span>' : '') + '</div>' : '') +
+                '</div>';
+        }).join('');
+
+        const body =
+            '<div class="cl-section-label">Questions and responses</div>' +
+            '<div id="hpQuestions">' + (qHtml || CL.empty('No responses recorded', 'No questions were answered in this area for the selected period.', 'ti-message')) + '</div>' +
+            '<div class="cl-section-label" style="padding-top:24px">Assessments in this area · ' + assessments.length + '</div>' +
+            (aHtml || CL.empty('No assessments', '', 'ti-clipboard'));
+
+        drawer.querySelector('.cl-drawer-head').insertAdjacentHTML('beforeend', head);
+        drawer.querySelector('.cl-drawer-body').innerHTML = body;
+
+        drawer.querySelectorAll('.cl-seg [data-f]').forEach(btn => btn.addEventListener('click', () => {
+            drawer.querySelectorAll('.cl-seg [data-f]').forEach(b => b.classList.toggle('active', b === btn));
+            const f = btn.dataset.f;
+            drawer.querySelectorAll('#hpQuestions .cl-q').forEach(q => { q.hidden = f !== 'all' && q.dataset.r !== f; });
+        }));
+    }
+
+    // ------------------------------------------------------------ history
+    async function loadHistory() {
+        try {
+            const d = await CL.api('/api/health-workers/' + encodeURIComponent(healthWorkerId) + '/assessments?healthWorkerId=' + encodeURIComponent(healthWorkerId));
+            history = (d.assessments || []).map(a => ({
+                id: pick(a, 'ID', 'id'),
+                type: pick(a, 'AssessmentType', 'assessmentType'),
+                pct: Number(pick(a, 'Percentage', 'percentage')) || 0,
+                level: pick(a, 'PerformanceLevel', 'performanceLevel'),
+                createdAt: pick(a, 'CreatedAt', 'createdAt'),
+                facility: pick(a, 'FacilityName', 'facilityName')
+            }));
+        } catch (e) {
+            history = null;
+            if (!$('historyTable')) return;
+            $('historyTable').innerHTML = '<tr><td colspan="6">' + CL.empty('Could not load assessment history', e.message, 'ti-alert-octagon') + '</td></tr>';
+            $('lastAssessed').textContent = 'last assessed —';
+            return;
+        }
+        if (!$('historyTable')) return;
+        $('lastAssessed').textContent = history.length ? 'last assessed ' + CL.fmtDate(history[0].createdAt) : 'not yet assessed';
+        renderHistory();
+    }
+
+    function renderHistory() {
+        if (!Array.isArray(history) || !$('historyTable')) return;
+        const rows = history.filter(a => inRange(a.createdAt));
+        const filtered = $('startDate').value || $('endDate').value;
+        $('historySub').textContent = filtered
+            ? rows.length + ' of ' + history.length + ' assessments in the selected period.'
+            : history.length + ' assessment' + (history.length === 1 ? '' : 's') + ' recorded for this health worker.';
+        $('historySpark').innerHTML = sparkline(rows.slice().reverse());
+
+        if (!rows.length) {
+            $('historyTable').innerHTML = '<tr><td colspan="6">' + CL.empty(filtered ? 'No assessments in this period' : 'No assessments yet',
+                filtered ? 'Clear the period filter to see all assessments.' : 'Completed assessments will be listed here.', 'ti-history') + '</td></tr>';
+            return;
+        }
+        $('historyTable').innerHTML = rows.map(a =>
+            '<tr class="clickable" data-href="view-assessment.html?id=' + encodeURIComponent(a.id) + '">' +
+            '<td class="strong">' + CL.fmtDate(a.createdAt) + '</td>' +
+            '<td>' + esc(a.type || '—') + '</td>' +
+            '<td class="muted">' + esc(a.facility || '—') + '</td>' +
+            '<td>' + CL.scoreBar(a.pct, { size: 'sm' }) + '</td>' +
+            '<td>' + CL.levelPill(a.level || CL.tone(a.pct).label, true) + '</td>' +
+            '<td style="text-align:right"><a class="cl-icon-btn" href="view-assessment.html?id=' + encodeURIComponent(a.id) + '" title="View assessment" aria-label="View assessment"><i class="ti ti-chevron-right"></i></a></td>' +
+            '</tr>').join('');
+        $('historyTable').querySelectorAll('tr[data-href]').forEach(tr => tr.addEventListener('click', (e) => {
+            if (!e.target.closest('a')) window.location.href = tr.dataset.href;
+        }));
+    }
+
+    // Oldest → newest, simple inline SVG with 70% / 90% guide lines
+    function sparkline(points) {
+        if (points.length < 2) return '';
+        const W = 160, H = 40, P = 4;
+        const x = (i) => P + i * (W - 2 * P) / (points.length - 1);
+        const y = (v) => H - P - Math.max(0, Math.min(100, v)) / 100 * (H - 2 * P);
+        const path = points.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.pct).toFixed(1)).join(' ');
+        const last = points[points.length - 1];
+        const t = CL.tone(last.pct);
+        const delta = last.pct - points[0].pct;
+        const deltaCls = Math.abs(delta) < 0.05 ? 'text-muted' : (delta > 0 ? 'tone-good' : 'tone-bad');
+        const arrow = Math.abs(delta) < 0.05 ? 'ti-minus' : (delta > 0 ? 'ti-arrow-up-right' : 'ti-arrow-down-right');
+        return '<span class="hp-trend ' + deltaCls + '" title="Change from first to latest assessment in view"><i class="ti ' + arrow + '"></i> ' +
+            (delta > 0 ? '+' : '') + delta.toFixed(1) + ' pts</span>' +
+            '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Score trend across ' + points.length + ' assessments">' +
+            '<line x1="0" x2="' + W + '" y1="' + y(90).toFixed(1) + '" y2="' + y(90).toFixed(1) + '" stroke="var(--cl-line)" stroke-dasharray="3 3"/>' +
+            '<line x1="0" x2="' + W + '" y1="' + y(70).toFixed(1) + '" y2="' + y(70).toFixed(1) + '" stroke="var(--cl-line)" stroke-dasharray="3 3"/>' +
+            '<path d="' + path + '" fill="none" stroke="var(--cl-green)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+            '<circle cx="' + x(points.length - 1).toFixed(1) + '" cy="' + y(last.pct).toFixed(1) + '" r="3.5" fill="' + (t.bar || t.color) + '"/>' +
+            '</svg>';
+    }
+
+    // ------------------------------------------------------------ export (existing PDF report endpoint, filtered to this worker)
+    async function exportReport() {
+        const btn = $('btnExport');
+        const p = dateParams();
+        p.append('healthWorkerId', healthWorkerId);
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/api/reports/assessments/pdf?' + p.toString(), { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
+            if (!resp.ok) throw new Error((await resp.text()) || resp.statusText);
+            const blob = await resp.blob();
+            if (!blob.size) { CL.toast('Nothing to export for this period', 'warn'); return; }
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            const name = ($('healthWorkerName').textContent || 'health-worker').trim().replace(/[^\w]+/g, '-').toLowerCase();
+            a.download = name + '-performance-' + new Date().toISOString().slice(0, 10) + '.pdf';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 200);
+            log('export_report', {});
+        } catch (e) {
+            CL.toast('Export failed: ' + e.message, 'bad');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();

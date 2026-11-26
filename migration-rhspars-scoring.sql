@@ -1,8 +1,8 @@
--- Align RH SPARS assessments with FP proficiency scoring metadata
+-- Add RH SPARS scoring metadata (bands: Good 80-100, Average 51-79, Below Acceptable <=50)
 ALTER TABLE rhspars_assessments
     ADD COLUMN IF NOT EXISTS total_possible_score INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS achieved_score INTEGER NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS performance_level VARCHAR(50) NOT NULL DEFAULT 'Not Acceptable';
+    ADD COLUMN IF NOT EXISTS performance_level VARCHAR(50) NOT NULL DEFAULT 'Below Acceptable';
 
 UPDATE rhspars_assessments a
 SET

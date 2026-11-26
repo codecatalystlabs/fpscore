@@ -146,6 +146,10 @@ func main() {
 	api.Get("/rhspars/assessments", handlers.CheckPermission("rhspars.view"), handlers.GetRHSParsAssessments)
 	api.Get("/rhspars/assessments/:id", handlers.CheckPermission("rhspars.view"), handlers.GetRHSParsAssessment)
 
+	// Analytics (dashboards) — results are scoped to the caller's admin areas
+	api.Get("/analytics/proficiency", handlers.CheckAnyPermission("dashboard.view", "assessments.view"), handlers.GetProficiencyAnalytics)
+	api.Get("/analytics/rhspars", handlers.CheckAnyPermission("rhspars.view", "dashboard.view"), handlers.GetRHSParsAnalytics)
+
 	// User management routes
 	api.Get("/users", handlers.CheckPermission("users.view"), handlers.GetUsers)
 	api.Get("/users/:id", handlers.CheckPermission("users.view"), handlers.GetUser)
