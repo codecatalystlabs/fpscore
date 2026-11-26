@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS facilities (
     subcounty_id INTEGER NOT NULL REFERENCES subcounties(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(subcounty_id, name)
+    -- DHIS2 organisation unit uid from the master facility list (see sync-master-facilities.sql)
+    uid VARCHAR(20) UNIQUE
+    -- No UNIQUE(subcounty_id, name): facilities can share a name and still be different facilities.
 );
 
 -- Health workers table

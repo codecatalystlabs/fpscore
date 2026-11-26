@@ -32,7 +32,8 @@ INSERT INTO subcounties (district_id, name) VALUES
 ON CONFLICT (district_id, name) DO NOTHING;
 
 -- Insert sample facilities
-INSERT INTO facilities (subcounty_id, name) VALUES
+INSERT INTO facilities (subcounty_id, name)
+SELECT v.sc, v.name FROM (VALUES
     ((SELECT id FROM subcounties WHERE name = 'Kampala Central'), 'Mulago National Referral Hospital'),
     ((SELECT id FROM subcounties WHERE name = 'Kampala Central'), 'Kampala City Clinic'),
     ((SELECT id FROM subcounties WHERE name = 'Makindye'), 'Makindye Health Centre'),
@@ -42,7 +43,10 @@ INSERT INTO facilities (subcounty_id, name) VALUES
     ((SELECT id FROM subcounties WHERE name = 'Mbale Central'), 'Mbale Regional Hospital'),
     ((SELECT id FROM subcounties WHERE name = 'Gulu Central'), 'Gulu Regional Hospital'),
     ((SELECT id FROM subcounties WHERE name = 'Mbarara Central'), 'Mbarara Regional Hospital')
-ON CONFLICT (subcounty_id, name) DO NOTHING;
+) AS v(sc, name)
+WHERE NOT EXISTS (
+    SELECT 1 FROM facilities f WHERE f.subcounty_id = v.sc AND f.name = v.name
+);
 
 -- Note: You'll need to manually insert thematic areas and questions based on your scoring key documents
 -- Example structure for adding questions:
